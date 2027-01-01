@@ -39,6 +39,8 @@ enum Tab {
 enum State {
     Playing,
     Wrong,
+    /// The user asked for the solution; an arrow points it out.
+    Shown,
     Solved,
 }
 
@@ -377,7 +379,7 @@ impl TrainingView {
     fn show_solution(&mut self, cx: &mut Context<Self>) {
         let Some(s) = &mut self.session else { return };
         s.failed = true;
-        s.state = State::Wrong;
+        s.state = State::Shown;
         let arrow = s.puzzle.moves.get(s.step).and_then(|u| squares(u));
         self.record(false, cx);
         self.board.update(cx, |b, cx| {
@@ -435,6 +437,14 @@ impl TrainingView {
                 l.t("Nicht ganz – versuch es weiter", "Not quite – keep trying"),
                 p.bad,
                 "x.svg",
+            ),
+            State::Shown => (
+                l.t(
+                    "Das ist die Idee – spiel sie auf dem Brett",
+                    "This is the idea – play it on the board",
+                ),
+                p.flash,
+                "lightbulb.svg",
             ),
             State::Playing if waiting => (
                 turn.fold_wb(
