@@ -6,7 +6,7 @@
 Native Desktop-App für Linux, Windows und macOS, geschrieben in Rust mit <a href="https://gpui.rs">GPUI 0.3.0</a>.</p>
 
 <p align="center">
-<a href="https://github.com/antonsxh/flashchess/releases/latest"><img src="https://img.shields.io/github/v/release/antonsxh/flashchess?label=Download&color=6a4bea" alt="Neueste Version"></a>
+<a href="https://github.com/antonsxh/flashchess/releases/latest"><img src="https://img.shields.io/github/v/release/antonsxh/flashchess?label=Download&color=f5b82e" alt="Neueste Version"></a>
 <a href="https://github.com/antonsxh/flashchess/actions/workflows/ci.yml"><img src="https://github.com/antonsxh/flashchess/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
 </p>
 

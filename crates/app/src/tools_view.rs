@@ -405,7 +405,7 @@ impl ToolsView {
             let active = self.clock.running.is_some_and(|r| r.0 == side);
             let flagged = self.clock.flagged == Some(side);
             let (bg, fg) = if flagged {
-                (p.bad, p.on_accent)
+                (p.bad, gpui::white())
             } else if active {
                 (p.accent, p.on_accent)
             } else {

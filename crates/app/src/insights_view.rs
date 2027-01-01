@@ -136,7 +136,7 @@ fn trend(values: Vec<f64>, cx: &Context<InsightsView>) -> Div {
                     line.line_to(at(i, *v));
                 }
                 if let Ok(path) = line.build() {
-                    window.paint_path(path, p.accent);
+                    window.paint_path(path, p.flash);
                 }
             }
         },

@@ -15,26 +15,28 @@ use crate::tr;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BoardTheme {
-    Flash,
-    Forest,
+    /// "Flash" was the purple default of 0.1.0, saved even if nobody chose it.
+    #[serde(alias = "Flash")]
     Walnut,
+    Forest,
     Ocean,
     Slate,
+    Violet,
 }
 
 impl BoardTheme {
     pub const ALL: [BoardTheme; 5] = [
-        BoardTheme::Flash,
-        BoardTheme::Forest,
         BoardTheme::Walnut,
+        BoardTheme::Forest,
         BoardTheme::Ocean,
         BoardTheme::Slate,
+        BoardTheme::Violet,
     ];
 
     /// (light square, dark square)
     pub fn colors(self) -> (u32, u32) {
         match self {
-            BoardTheme::Flash => (0xe9e6f5, 0x7d72b8),
+            BoardTheme::Violet => (0xe9e6f5, 0x7d72b8),
             BoardTheme::Forest => (0xecedd2, 0x6f9156),
             BoardTheme::Walnut => (0xeed9b6, 0xae8560),
             BoardTheme::Ocean => (0xdfe8ef, 0x6a90b0),
@@ -44,7 +46,7 @@ impl BoardTheme {
 
     pub fn name(self, l: Lang) -> &'static str {
         match self {
-            BoardTheme::Flash => "Flash",
+            BoardTheme::Violet => l.t("Violett", "Violet"),
             BoardTheme::Forest => l.t("Wald", "Forest"),
             BoardTheme::Walnut => l.t("Nussbaum", "Walnut"),
             BoardTheme::Ocean => l.t("Ozean", "Ocean"),
@@ -114,7 +116,7 @@ impl Default for Settings {
         Settings {
             lang: Lang::system(),
             dark: true,
-            board: BoardTheme::Flash,
+            board: BoardTheme::Walnut,
             pieces: PieceSet::Cburnett,
             naming: Naming::Classic,
             sound: true,
@@ -186,4 +188,20 @@ pub fn save_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
             let path = path.display();
             tr!("{path} ist nicht beschreibbar", "{path} is not writable")
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_old_purple_default_becomes_the_new_one() {
+        let old: Settings = serde_json::from_str(r#"{"board":"Flash","sound":false}"#).unwrap();
+        assert_eq!(old.board, BoardTheme::Walnut);
+        assert!(!old.sound);
+        for t in BoardTheme::ALL {
+            let text = serde_json::to_string(&t).unwrap();
+            assert_eq!(serde_json::from_str::<BoardTheme>(&text).unwrap(), t);
+        }
+    }
 }

@@ -3,6 +3,8 @@
 ## Unreleased
 
 - "Next key moment" (N, back with Shift+N) jumps to the next mistake or great move in a review
+- New look: neutral greys with the yellow of the logo as the only accent, in light and dark
+- The default board is now walnut; the purple one is called "Violet" and has to be chosen again in the settings
 - The evaluation graph marks every key moment; great moves no longer push mistakes out of the short list
 - Error messages are available in English, too
 - New installations start in German on German systems and in English everywhere else

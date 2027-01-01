@@ -3,17 +3,23 @@
 use flashchess_core::{lang::Lang, review::Class, settings::Naming};
 use gpui::{App, Global, Hsla, rgb};
 
+/// Neutral greys, so that the only colours are the yellow of the logo's bolt
+/// and the ones that carry meaning: move classes, right and wrong.
 #[derive(Clone, Copy)]
 pub struct Palette {
     pub bg: Hsla,
     pub panel: Hsla,
     pub raised: Hsla,
     pub hover: Hsla,
+    /// Chosen tab, page, option or move.
+    pub selected: Hsla,
     pub border: Hsla,
     pub text: Hsla,
     pub muted: Hsla,
+    /// Fill of primary buttons, switches and bars; `on_accent` goes on top.
     pub accent: Hsla,
     pub on_accent: Hsla,
+    /// The same yellow for text, icons and lines, readable on `panel`.
     pub flash: Hsla,
     pub good: Hsla,
     pub bad: Hsla,
@@ -29,31 +35,33 @@ impl Palette {
     pub fn new(dark: bool) -> Palette {
         if dark {
             Palette {
-                bg: c(0x131219),
-                panel: c(0x1b1a24),
-                raised: c(0x262432),
-                hover: c(0x312e40),
-                border: c(0x322f42),
-                text: c(0xeceaf4),
-                muted: c(0xa09cb3),
-                accent: c(0x7455f2),
-                on_accent: c(0xffffff),
-                flash: c(0xffc531),
+                bg: c(0x141415),
+                panel: c(0x1d1d1f),
+                raised: c(0x29292c),
+                hover: c(0x333337),
+                selected: c(0x3e3e43),
+                border: c(0x313135),
+                text: c(0xededee),
+                muted: c(0xa3a3a9),
+                accent: c(0xf5b82e),
+                on_accent: c(0x1f1700),
+                flash: c(0xf5b82e),
                 good: c(0x7dbb42),
                 bad: c(0xe5534b),
             }
         } else {
             Palette {
-                bg: c(0xf3f1f8),
+                bg: c(0xf4f4f3),
                 panel: c(0xffffff),
-                raised: c(0xeeebf6),
-                hover: c(0xe3dff0),
-                border: c(0xdcd7ea),
-                text: c(0x1e1a30),
-                muted: c(0x6a647f),
-                accent: c(0x5f3fe0),
-                on_accent: c(0xffffff),
-                flash: c(0xb87900),
+                raised: c(0xededeb),
+                hover: c(0xe3e3e0),
+                selected: c(0xd6d6d2),
+                border: c(0xdadad6),
+                text: c(0x1c1c1e),
+                muted: c(0x63636a),
+                accent: c(0xf5b82e),
+                on_accent: c(0x1f1700),
+                flash: c(0x8a5a00),
                 good: c(0x4b8a1b),
                 bad: c(0xc4342c),
             }
@@ -70,6 +78,12 @@ pub enum Mark {
     Icon(&'static str),
 }
 
+/// Light and dark side of evaluation bar, graph and score labels. They stand for
+/// White and Black and are therefore the same in both themes.
+pub const WHITE_SIDE: u32 = 0xf2f2f0;
+pub const BLACK_SIDE: u32 = 0x3b3b3e;
+pub const ON_WHITE_SIDE: u32 = 0x262628;
+
 pub fn class_color(class: Class) -> Hsla {
     c(match class {
         Class::Brilliant => 0x1fb5a5,
@@ -78,12 +92,21 @@ pub fn class_color(class: Class) -> Hsla {
         Class::Excellent => 0x85b84c,
         Class::Good => 0x93a86e,
         Class::Book => 0xa98560,
-        Class::Forced => 0x858aa0,
+        Class::Forced => 0x88888f,
         Class::Inaccuracy => 0xe9b52b,
         Class::Mistake => 0xee8533,
         Class::Miss => 0xe8655a,
         Class::Blunder => 0xcf2f28,
     })
+}
+
+/// [`class_color`] for text: darker on light backgrounds.
+pub fn class_text(class: Class, cx: &App) -> Hsla {
+    let mut color = class_color(class);
+    if pal(cx).panel.l > 0.5 {
+        color.l *= 0.68;
+    }
+    color
 }
 
 pub fn class_mark(class: Class) -> Mark {

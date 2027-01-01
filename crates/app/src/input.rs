@@ -600,7 +600,7 @@ impl Element for TextElement {
                         point(bounds.left() + cursor_pos, bounds.top()),
                         size(px(2.), bounds.bottom() - bounds.top()),
                     ),
-                    pal(cx).accent,
+                    pal(cx).flash,
                 )),
             )
         } else {
@@ -686,7 +686,7 @@ impl Render for TextInput {
             .rounded(px(10.))
             .bg(p.raised)
             .border_1()
-            .border_color(if focused { p.accent } else { p.border })
+            .border_color(if focused { p.flash } else { p.border })
             .key_context("TextInput")
             .track_focus(&self.focus_handle(cx))
             .cursor(CursorStyle::IBeam)

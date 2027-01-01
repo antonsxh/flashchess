@@ -410,7 +410,7 @@ impl TrainingView {
                     l.t("Weiß am Zug", "White to move"),
                     l.t("Schwarz am Zug", "Black to move"),
                 ),
-                p.accent,
+                p.muted,
                 "target.svg",
             ),
             State::Playing => ("…", p.muted, "clock.svg"),

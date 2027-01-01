@@ -105,8 +105,8 @@ fn board_svg(pos: &Chess, last: Option<&str>, look: Look, caption: Option<(&str,
     if let Some((top, bottom)) = caption {
         let _ = write!(
             s,
-            "<rect width=\"100%\" height=\"100%\" fill=\"#17161f\"/>\
-             <g font-family=\"Inter\" font-weight=\"600\" font-size=\"14\" fill=\"#eceaf4\">\
+            "<rect width=\"100%\" height=\"100%\" fill=\"#141415\"/>\
+             <g font-family=\"Inter\" font-weight=\"600\" font-size=\"14\" fill=\"#ededee\">\
              <text x=\"10\" y=\"20\">{}</text><text x=\"10\" y=\"{}\">{}</text></g>",
             escape(top),
             side + bar + 20,
@@ -274,7 +274,7 @@ mod tests {
     use crate::game::parse_pgn;
 
     const LOOK: Look = Look {
-        theme: BoardTheme::Flash,
+        theme: BoardTheme::Walnut,
         pieces: PieceSet::Cburnett,
         flipped: false,
     };
