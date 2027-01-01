@@ -144,6 +144,7 @@ jobs:
     name: Installieren (${{ matrix.image }})
     needs: build
     strategy:
+      fail-fast: false
       matrix:
         include:
           - image: debian:13
@@ -156,9 +157,9 @@ jobs:
               xorg-x11-server-Xvfb xorg-x11-xauth mesa-vulkan-drivers /pakete/*.rpm
           - image: archlinux:latest
             setup: >-
-              pacman -Syu -q --noconfirm --noprogressbar
+              pacman -Syu --noconfirm --noprogressbar
               xorg-server-xvfb xorg-xauth vulkan-swrast &&
-              pacman -U -q --noconfirm --noprogressbar /pakete/*.pkg.tar.zst
+              pacman -U --noconfirm --noprogressbar /pakete/*.pkg.tar.zst
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
