@@ -11,4 +11,4 @@ workspace = true
 [dependencies]
 anyhow.workspace = true
 flashchess-core = { path = "../crates/core" }
-ruzstd = "0.8"
+ruzstd = "0.9"
