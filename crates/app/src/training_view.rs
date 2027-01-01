@@ -12,7 +12,10 @@ use flashchess_core::{
     shakmaty::{Chess, Color, Position},
     stats::my_color,
 };
-use gpui::{Context, Div, Entity, FontWeight, Window, div, prelude::*, px};
+use gpui::{
+    Context, Div, Entity, FocusHandle, Focusable, FontWeight, KeyBinding, Window, actions, div,
+    prelude::*, px,
+};
 
 use crate::{
     board::{Arrow, Board, BoardEvent, Input, squares},
@@ -65,6 +68,19 @@ pub struct TrainingView {
     search: Entity<TextInput>,
     side: Color,
     serial: u64,
+    focus: FocusHandle,
+}
+
+actions!(training, [NextPuzzle]);
+
+pub fn bind_keys(cx: &mut gpui::App) {
+    cx.bind_keys([KeyBinding::new("enter", NextPuzzle, Some("Training"))]);
+}
+
+impl Focusable for TrainingView {
+    fn focus_handle(&self, _: &gpui::App) -> FocusHandle {
+        self.focus.clone()
+    }
 }
 
 impl TrainingView {
@@ -108,6 +124,7 @@ impl TrainingView {
             search,
             side: Color::White,
             serial: 0,
+            focus: cx.focus_handle(),
         }
     }
 
@@ -119,6 +136,21 @@ impl TrainingView {
         if self.session.is_none() {
             self.next(cx);
         }
+    }
+
+    /// Moves on once the current puzzle is solved.
+    fn next_puzzle(&mut self, cx: &mut Context<Self>) {
+        let solved = self
+            .session
+            .as_ref()
+            .is_some_and(|s| s.state == State::Solved);
+        if !solved || matches!(self.tab, Tab::Openings | Tab::Daily) {
+            return;
+        }
+        if self.tab == Tab::Mistakes {
+            self.mistake_index += 1;
+        }
+        self.next(cx);
     }
 
     fn collect_mistakes(&mut self, cx: &mut Context<Self>) {
@@ -480,12 +512,8 @@ impl TrainingView {
                                 button("next", l.t("Nächste Aufgabe", "Next puzzle"))
                                     .primary()
                                     .icon("arrow-right.svg")
-                                    .on_click(cx.listener(|t, _, _, cx| {
-                                        if t.tab == Tab::Mistakes {
-                                            t.mistake_index += 1;
-                                        }
-                                        t.next(cx);
-                                    })),
+                                    .tip(l.t("Eingabetaste", "Press Enter"))
+                                    .on_click(cx.listener(|t, _, _, cx| t.next_puzzle(cx))),
                             )
                         },
                     )
@@ -826,6 +854,9 @@ impl Render for TrainingView {
                 .on_click(cx.listener(move |this, _, _, cx| this.select(t, cx)))
         };
         div()
+            .key_context("Training")
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|t, _: &NextPuzzle, _, cx| t.next_puzzle(cx)))
             .size_full()
             .flex()
             .flex_col()

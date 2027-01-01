@@ -20,7 +20,7 @@ use flashchess_core::{
     openings::book,
     puzzles::Training,
     review::{Review, ReviewConfig, review_game},
-    settings::{Settings, data_dir, load_json, save_json},
+    settings::{Settings, WindowSize, data_dir, load_json, save_json},
 };
 use futures::{StreamExt, channel::mpsc};
 use gpui::{App, AppContext as _, Context, Entity, EventEmitter, Global, SharedString};
@@ -48,6 +48,8 @@ pub enum StoreEvent {
     /// Open a position without a game on the analysis board.
     OpenFen(String),
     ShowOnboarding,
+    ToggleShortcuts,
+    CloseShortcuts,
 }
 
 pub struct Job {
@@ -87,6 +89,7 @@ pub struct Store {
     pub queue: VecDeque<String>,
     pub toast: Option<Toast>,
     toast_serial: u64,
+    window_serial: u64,
     pub importing: bool,
     /// Game on the board right now, if that page is open.
     pub viewing: Option<String>,
@@ -122,6 +125,7 @@ pub fn init(cx: &mut App) {
         queue: VecDeque::new(),
         toast: None,
         toast_serial: 0,
+        window_serial: 0,
         importing: false,
         viewing: None,
         finished: 0,
@@ -251,6 +255,28 @@ impl Store {
         self.report(r, cx);
         cx.refresh_windows();
         cx.notify();
+    }
+
+    /// Saved once the window has kept its size for a moment.
+    pub fn remember_window(&mut self, size: WindowSize, cx: &mut Context<Self>) {
+        if self.settings.window == Some(size) {
+            return;
+        }
+        self.settings.window = Some(size);
+        self.window_serial += 1;
+        let serial = self.window_serial;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(600))
+                .await;
+            let _ = this.update(cx, |s, cx| {
+                if s.window_serial == serial {
+                    let r = save_json(&s.dir.join("settings.json"), &s.settings);
+                    s.report(r, cx);
+                }
+            });
+        })
+        .detach();
     }
 
     pub fn train(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Training)) {

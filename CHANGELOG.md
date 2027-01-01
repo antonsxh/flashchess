@@ -8,6 +8,9 @@
 - Reports begin with a short summary: how the game went, your finest moment and the costliest move
 - The mouse wheel over the board steps through the moves
 - When a review finishes in the background, a message takes you there. Messages can be clicked away
+- The window remembers its size, and the theme can follow the desktop
+- Overview of all keyboard shortcuts (F1). New: Ctrl/⌘ 1–8 switches pages, Enter brings the next puzzle
+- Resigning against a bot asks first, and a running game can no longer be left by accident
 - Introduction on first start: language and look, load your games, straight into the first review – with an example game for everyone without an account. It can be shown again from the settings
 - "Next key moment" (N, back with Shift+N) jumps to the next mistake or great move in a review
 - New look: neutral greys with the yellow of the logo as the only accent, in light and dark

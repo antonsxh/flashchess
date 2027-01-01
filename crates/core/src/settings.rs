@@ -81,6 +81,14 @@ pub enum Naming {
     Storm,
 }
 
+/// Size of the window when it was last used, in logical pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WindowSize {
+    pub width: f32,
+    pub height: f32,
+    pub maximized: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -90,6 +98,9 @@ pub struct Settings {
     pub onboarded: bool,
     pub lang: Lang,
     pub dark: bool,
+    /// Keeps `dark` in line with the desktop.
+    pub system_theme: bool,
+    pub window: Option<WindowSize>,
     pub board: BoardTheme,
     pub pieces: PieceSet,
     pub naming: Naming,
@@ -125,6 +136,8 @@ impl Default for Settings {
             onboarded: false,
             lang: Lang::system(),
             dark: true,
+            system_theme: false,
+            window: None,
             board: BoardTheme::Walnut,
             pieces: PieceSet::Cburnett,
             naming: Naming::Classic,
