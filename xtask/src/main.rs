@@ -299,11 +299,11 @@ fn package(prebuilt: bool) -> Result<()> {
     }
     if os == "macos" {
         // Ad-hoc-Signatur: Apple-Prozessoren starten unsignierte Pakete nicht.
-        for path in ["Contents/Resources/stockfish", ""] {
-            run(Command::new("codesign")
-                .args(["--force", "--sign", "-"])
-                .arg(out.join("flashchess.app").join(path)))?;
-        }
+        // Stockfish selbst bleibt unverändert: Der Intel-Teil der Datei liest
+        // Daten aus dem ARM-Teil, und neues Signieren verschiebt beide.
+        run(Command::new("codesign")
+            .args(["--force", "--sign", "-"])
+            .arg(out.join("flashchess.app")))?;
     }
     println!("Paket → {}", out.display());
     Ok(())
