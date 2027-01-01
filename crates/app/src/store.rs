@@ -1,0 +1,498 @@
+//! Gemeinsamer Zustand: Einstellungen, Partien, Training, Engine, Aufträge.
+
+use std::{
+    collections::VecDeque,
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::Duration,
+};
+
+use flashchess_core::{
+    engine_install,
+    game::{Game, Source, parse_pgn},
+    import,
+    lang::Lang,
+    library::Library,
+    puzzles::Training,
+    review::{Review, ReviewConfig, review_game},
+    settings::{Settings, data_dir, load_json, save_json},
+};
+use futures::{StreamExt, channel::mpsc};
+use gpui::{App, AppContext as _, Context, Entity, EventEmitter, Global, SharedString};
+
+use crate::{
+    sound::{Sound, Sounds},
+    theme::Palette,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Home,
+    Library,
+    Board,
+    Play,
+    Training,
+    Insights,
+    Tools,
+    Settings,
+}
+
+pub enum StoreEvent {
+    Navigate(Page),
+    OpenGame(Arc<Game>),
+    /// Stellung ohne Partie auf dem Analysebrett öffnen.
+    OpenFen(String),
+}
+
+pub struct Job {
+    pub id: String,
+    pub done: usize,
+    pub total: usize,
+    cancel: Arc<AtomicBool>,
+}
+
+pub enum Install {
+    Idle,
+    Running(f32),
+    Failed(SharedString),
+}
+
+pub struct Store {
+    pub settings: Settings,
+    pub library: Library,
+    pub training: Training,
+    pub engine: Option<PathBuf>,
+    pub install: Install,
+    pub job: Option<Job>,
+    pub queue: VecDeque<String>,
+    /// (Text, Fehler?)
+    pub toast: Option<(SharedString, bool)>,
+    toast_serial: u64,
+    pub importing: bool,
+    /// Partie, deren Löschen noch bestätigt werden muss.
+    pub confirm_delete: Option<String>,
+    dir: PathBuf,
+    sounds: Sounds,
+}
+
+impl EventEmitter<StoreEvent> for Store {}
+
+struct Shared(Entity<Store>);
+impl Global for Shared {}
+
+pub fn init(cx: &mut App) {
+    let dir = data_dir();
+    let settings: Settings = load_json(&dir.join("settings.json"));
+    cx.set_global(Palette::new(settings.dark));
+    let store = cx.new(|_| Store {
+        engine: engine_install::locate(settings.engine_path.as_deref(), &dir),
+        library: Library::open(dir.join("games")),
+        training: load_json(&dir.join("training.json")),
+        settings,
+        install: Install::Idle,
+        job: None,
+        queue: VecDeque::new(),
+        toast: None,
+        toast_serial: 0,
+        importing: false,
+        confirm_delete: None,
+        dir,
+        sounds: Sounds::new(),
+    });
+    cx.set_global(Shared(store));
+}
+
+pub fn store(cx: &App) -> Entity<Store> {
+    cx.global::<Shared>().0.clone()
+}
+
+/// Lesender Zugriff.
+pub fn st(cx: &App) -> &Store {
+    cx.global::<Shared>().0.read(cx)
+}
+
+pub fn lang(cx: &App) -> Lang {
+    st(cx).settings.lang
+}
+
+pub fn go(page: Page, cx: &mut App) {
+    store(cx).update(cx, |_, cx| cx.emit(StoreEvent::Navigate(page)));
+}
+
+pub fn play_sound(s: Sound, cx: &App) {
+    let store = st(cx);
+    if store.settings.sound {
+        store.sounds.play(s);
+    }
+}
+
+/// Geräusch passend zu einem Zug in SAN.
+pub fn move_sound(san: &str, cx: &App) {
+    let s = if san.ends_with('#') {
+        Sound::End
+    } else if san.ends_with('+') {
+        Sound::Check
+    } else if san.contains('x') {
+        Sound::Capture
+    } else {
+        Sound::Move
+    };
+    play_sound(s, cx);
+}
+
+enum Progress {
+    Step(usize, usize),
+    Done(Box<anyhow::Result<Review>>),
+}
+
+impl Store {
+    pub fn notify_user(
+        &mut self,
+        text: impl Into<SharedString>,
+        error: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.toast = Some((text.into(), error));
+        self.toast_serial += 1;
+        let serial = self.toast_serial;
+        cx.spawn(async move |this, cx| {
+            let wait = if error { 7 } else { 4 };
+            cx.background_executor()
+                .timer(Duration::from_secs(wait))
+                .await;
+            let _ = this.update(cx, |s, cx| {
+                if s.toast_serial == serial {
+                    s.toast = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn report<T>(&mut self, r: anyhow::Result<T>, cx: &mut Context<Self>) -> Option<T> {
+        match r {
+            Ok(v) => Some(v),
+            Err(e) => {
+                self.notify_user(format!("{e:#}"), true, cx);
+                None
+            }
+        }
+    }
+
+    pub fn change(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Settings)) {
+        f(&mut self.settings);
+        cx.set_global(Palette::new(self.settings.dark));
+        let r = save_json(&self.dir.join("settings.json"), &self.settings);
+        self.report(r, cx);
+        cx.refresh_windows();
+        cx.notify();
+    }
+
+    pub fn train(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Training)) {
+        f(&mut self.training);
+        let r = save_json(&self.dir.join("training.json"), &self.training);
+        self.report(r, cx);
+        cx.notify();
+    }
+
+    pub fn save_game(&mut self, game: Game, cx: &mut Context<Self>) {
+        let r = self.library.update(game);
+        self.report(r, cx);
+        cx.notify();
+    }
+
+    /// Erster Aufruf fragt nach, der zweite löscht.
+    pub fn delete_game(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.confirm_delete.as_deref() != Some(id) {
+            self.confirm_delete = Some(id.to_owned());
+            return cx.notify();
+        }
+        self.confirm_delete = None;
+        self.queue.retain(|q| q != id);
+        let r = self.library.remove(id);
+        self.report(r, cx);
+        cx.notify();
+    }
+
+    pub fn set_engine_path(&mut self, path: Option<PathBuf>, cx: &mut Context<Self>) {
+        self.change(cx, |s| s.engine_path = path);
+        self.engine = engine_install::locate(self.settings.engine_path.as_deref(), &self.dir);
+        cx.notify();
+    }
+
+    // ------------------------------------------------------------- Import
+
+    /// Übernimmt PGN-Text. Eine einzelne Partie wird direkt geöffnet.
+    pub fn import_pgn(&mut self, text: &str, cx: &mut Context<Self>) {
+        let parsed = parse_pgn(text);
+        let l = self.settings.lang;
+        if parsed.games.is_empty() {
+            let msg = match parsed.errors.first() {
+                Some(e) => format!("{} {e}", l.t("PGN nicht lesbar –", "Cannot read PGN –")),
+                None => l.t("Kein PGN gefunden", "No PGN found").to_owned(),
+            };
+            self.notify_user(msg, true, cx);
+            return;
+        }
+        let skipped = parsed.errors.len();
+        self.take_games(parsed.games, skipped, cx);
+    }
+
+    fn take_games(&mut self, games: Vec<Game>, skipped: usize, cx: &mut Context<Self>) {
+        let l = self.settings.lang;
+        let total = games.len();
+        let single = (total == 1).then(|| games[0].id.clone());
+        let r = self.library.add(games);
+        let Some(added) = self.report(r, cx) else {
+            return;
+        };
+        if let Some(g) = single.and_then(|id| self.library.get(&id).cloned()) {
+            cx.emit(StoreEvent::OpenGame(g));
+            return;
+        }
+        let mut msg = match l {
+            Lang::De => format!("{added} neue Partien ({total} geladen)"),
+            Lang::En => format!("{added} new games ({total} loaded)"),
+        };
+        if skipped > 0 {
+            msg += &match l {
+                Lang::De => format!(", {skipped} unlesbar"),
+                Lang::En => format!(", {skipped} unreadable"),
+            };
+        }
+        self.notify_user(msg, false, cx);
+        cx.emit(StoreEvent::Navigate(Page::Library));
+    }
+
+    pub fn import_files(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        let mut text = String::new();
+        for p in paths {
+            match std::fs::read(&p) {
+                // Ältere PGN-Dateien sind oft Latin-1; Züge bleiben dabei lesbar.
+                Ok(b) => {
+                    text.push_str(&String::from_utf8_lossy(&b));
+                    text.push_str("\n\n");
+                }
+                Err(e) => return self.notify_user(format!("{}: {e}", p.display()), true, cx),
+            }
+        }
+        self.import_pgn(&text, cx);
+    }
+
+    pub fn import_online(
+        &mut self,
+        source: Source,
+        user: String,
+        max: usize,
+        cx: &mut Context<Self>,
+    ) {
+        self.fetch(cx, move || match source {
+            Source::ChessCom => import::chesscom(&user, max),
+            _ => import::lichess(&user, max),
+        });
+    }
+
+    pub fn import_link(&mut self, link: String, cx: &mut Context<Self>) {
+        self.fetch(cx, move || import::from_link(&link));
+    }
+
+    fn fetch(
+        &mut self,
+        cx: &mut Context<Self>,
+        f: impl FnOnce() -> anyhow::Result<Vec<Game>> + Send + 'static,
+    ) {
+        if self.importing {
+            return;
+        }
+        self.importing = true;
+        cx.notify();
+        let task = cx.background_executor().spawn(async move { f() });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |s, cx| {
+                s.importing = false;
+                match s.report(result, cx) {
+                    Some(g) if g.is_empty() => {
+                        let t = s
+                            .settings
+                            .lang
+                            .t("Keine Partien gefunden", "No games found");
+                        s.notify_user(t, true, cx);
+                    }
+                    Some(g) => s.take_games(g, 0, cx),
+                    None => {}
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    // ------------------------------------------------------------- Review
+
+    pub fn review(&mut self, ids: impl IntoIterator<Item = String>, cx: &mut Context<Self>) {
+        for id in ids {
+            let running = self.job.as_ref().is_some_and(|j| j.id == id);
+            if !running && !self.queue.contains(&id) {
+                self.queue.push_back(id);
+            }
+        }
+        self.next_job(cx);
+        cx.notify();
+    }
+
+    pub fn cancel_reviews(&mut self, cx: &mut Context<Self>) {
+        self.queue.clear();
+        if let Some(j) = &self.job {
+            j.cancel.store(true, Ordering::Relaxed);
+        }
+        cx.notify();
+    }
+
+    fn next_job(&mut self, cx: &mut Context<Self>) {
+        if self.job.is_some() {
+            return;
+        }
+        let Some(engine) = self.engine.clone() else {
+            self.queue.clear();
+            let t = self.settings.lang.t(
+                "Dafür wird Stockfish gebraucht – siehe Einstellungen",
+                "This needs Stockfish – see settings",
+            );
+            return self.notify_user(t, true, cx);
+        };
+        let Some(game) = std::iter::from_fn(|| self.queue.pop_front())
+            .find_map(|id| self.library.get(&id).cloned())
+        else {
+            return;
+        };
+        let cfg = ReviewConfig {
+            engine,
+            depth: self.settings.review_depth,
+            workers: self.settings.review_workers,
+            hash_mb: self.settings.hash_mb,
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.job = Some(Job {
+            id: game.id.clone(),
+            done: 0,
+            total: game.plies.len() + 1,
+            cancel: cancel.clone(),
+        });
+        let (tx, mut rx) = mpsc::unbounded();
+        let id = game.id.clone();
+        thread::spawn(move || {
+            let step = tx.clone();
+            let r = review_game(&game, &cfg, &cancel, &|a, b| {
+                let _ = step.unbounded_send(Progress::Step(a, b));
+            });
+            let _ = tx.unbounded_send(Progress::Done(Box::new(r)));
+        });
+        cx.spawn(async move |this, cx| {
+            while let Some(p) = rx.next().await {
+                let done = matches!(p, Progress::Done(_));
+                let r = this.update(cx, |s, cx| s.job_progress(&id, p, cx));
+                if done || r.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn job_progress(&mut self, id: &str, p: Progress, cx: &mut Context<Self>) {
+        match p {
+            Progress::Step(done, total) => {
+                if let Some(j) = &mut self.job {
+                    (j.done, j.total) = (j.done.max(done), total);
+                }
+            }
+            Progress::Done(result) => {
+                let cancelled = self
+                    .job
+                    .take()
+                    .is_some_and(|j| j.cancel.load(Ordering::Relaxed));
+                match *result {
+                    Ok(review) => {
+                        if let Some(g) = self.library.get(id) {
+                            let mut g = Game::clone(g);
+                            g.review = Some(review);
+                            self.save_game(g, cx);
+                            if self.queue.is_empty() && self.settings.sound {
+                                self.sounds.play(Sound::Success);
+                            }
+                        }
+                    }
+                    Err(_) if cancelled => {}
+                    Err(e) => self.notify_user(format!("{e:#}"), true, cx),
+                }
+                self.next_job(cx);
+            }
+        }
+        cx.notify();
+    }
+
+    // ------------------------------------------------------------- Engine
+
+    pub fn install_engine(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.install, Install::Running(_)) {
+            return;
+        }
+        let (os, arch) = (std::env::consts::OS, std::env::consts::ARCH);
+        let Some(pkg) = engine_install::package_for(os, arch) else {
+            let t = self.settings.lang.t(
+                "Für dieses System gibt es kein fertiges Paket – bitte eine eigene Engine wählen",
+                "No ready-made package for this system – please choose your own engine",
+            );
+            self.install = Install::Failed(t.into());
+            cx.notify();
+            return;
+        };
+        self.install = Install::Running(0.);
+        cx.notify();
+        let dir = self.dir.join("engine");
+        let (tx, mut rx) = mpsc::unbounded();
+        thread::spawn(move || {
+            let step = tx.clone();
+            let mut shown = 0;
+            let r = engine_install::install(pkg, os, &dir, |a, b| {
+                let pct = a * 100 / b;
+                if pct > shown {
+                    shown = pct;
+                    let _ = step.unbounded_send(Ok(pct as f32 / 100.));
+                }
+            });
+            let _ = tx.unbounded_send(Err(r));
+        });
+        cx.spawn(async move |this, cx| {
+            while let Some(m) = rx.next().await {
+                let r = this.update(cx, |s, cx| {
+                    match m {
+                        Ok(f) => s.install = Install::Running(f),
+                        Err(Ok(path)) => {
+                            s.install = Install::Idle;
+                            s.engine = Some(path);
+                            let t = s.settings.lang.t(
+                                "Stockfish ist bereit – ab jetzt läuft alles offline",
+                                "Stockfish is ready – everything runs offline from now on",
+                            );
+                            s.notify_user(t, false, cx);
+                        }
+                        Err(Err(e)) => s.install = Install::Failed(format!("{e:#}").into()),
+                    }
+                    cx.notify();
+                });
+                if r.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+}

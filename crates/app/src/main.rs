@@ -1,0 +1,438 @@
+//! flashchess – Schachpartien lokal verstehen.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+/// Tastenkürzel mit der üblichen Zusatztaste: ⌘ auf macOS, sonst Strg.
+macro_rules! secondary {
+    ($key:literal) => {
+        if cfg!(target_os = "macos") {
+            concat!("cmd-", $key)
+        } else {
+            concat!("ctrl-", $key)
+        }
+    };
+}
+
+mod assets;
+mod board;
+mod game_view;
+mod home;
+mod input;
+mod insights_view;
+mod library_view;
+mod play_view;
+mod self_test;
+mod settings_view;
+mod sound;
+mod store;
+mod theme;
+mod tools_view;
+mod training_view;
+mod ui;
+
+use std::borrow::Cow;
+
+use flashchess_core::export::{FONT_BOLD, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD};
+use gpui::{
+    App, Bounds, Context, CursorStyle, Decorations, Entity, Focusable, FontWeight, KeyBinding,
+    MouseButton, QuitMode, ResizeEdge, TitlebarOptions, Window, WindowBounds, WindowOptions,
+    actions, div, prelude::*, px, size,
+};
+
+use crate::{
+    assets::Assets,
+    game_view::GameView,
+    home::Home,
+    insights_view::InsightsView,
+    library_view::LibraryView,
+    play_view::PlayView,
+    settings_view::SettingsView,
+    store::{Page, StoreEvent, go, lang, st, store},
+    theme::pal,
+    tools_view::ToolsView,
+    training_view::TrainingView,
+    ui::{icon, icon_button, logo, progress},
+};
+
+actions!(flashchess, [Quit]);
+
+struct Shell {
+    page: Page,
+    home: Entity<Home>,
+    library: Entity<LibraryView>,
+    game: Entity<GameView>,
+    play: Entity<PlayView>,
+    training: Entity<TrainingView>,
+    insights: Entity<InsightsView>,
+    tools: Entity<ToolsView>,
+    settings: Entity<SettingsView>,
+}
+
+/// Auf schmalen Fenstern bleiben nur die Symbole.
+pub fn sidebar_width(window: &Window) -> f32 {
+    if window.viewport_size().width < px(1180.) {
+        68.
+    } else {
+        204.
+    }
+}
+
+impl Shell {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Shell {
+        cx.subscribe_in(&store(cx), window, |this, _, e, window, cx| match e {
+            StoreEvent::Navigate(p) => this.navigate(*p, window, cx),
+            StoreEvent::OpenGame(g) => {
+                let g = g.clone();
+                this.game.update(cx, |v, cx| v.open(g, cx));
+                this.navigate(Page::Board, window, cx);
+            }
+            StoreEvent::OpenFen(f) => {
+                this.game.update(cx, |v, cx| v.open_fen(f, cx));
+                this.navigate(Page::Board, window, cx);
+            }
+        })
+        .detach();
+        cx.observe(&store(cx), |_, _, cx| cx.notify()).detach();
+        Shell {
+            page: Page::Home,
+            home: cx.new(Home::new),
+            library: cx.new(LibraryView::new),
+            game: cx.new(GameView::new),
+            play: cx.new(PlayView::new),
+            training: cx.new(TrainingView::new),
+            insights: cx.new(InsightsView::new),
+            tools: cx.new(ToolsView::new),
+            settings: cx.new(SettingsView::new),
+        }
+    }
+
+    fn navigate(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        let old = std::mem::replace(&mut self.page, page);
+        if page == Page::Board {
+            self.game.update(cx, |v, cx| {
+                if old == Page::Settings {
+                    v.settings_changed(cx);
+                } else {
+                    v.resume(cx);
+                }
+            });
+            let handle = self.game.focus_handle(cx);
+            window.focus(&handle, cx);
+        } else {
+            self.game.update(cx, |v, _| v.pause());
+        }
+        if page == Page::Training {
+            self.training.update(cx, |v, cx| v.refresh(cx));
+        }
+        cx.notify();
+    }
+
+    fn sidebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = pal(cx);
+        let l = lang(cx);
+        let width = sidebar_width(window);
+        let wide = width > 100.;
+        let items = [
+            (Page::Home, "house.svg", l.t("Start", "Home")),
+            (Page::Library, "library.svg", l.t("Partien", "Games")),
+            (Page::Board, "search-check.svg", l.t("Analyse", "Analysis")),
+            (Page::Play, "swords.svg", l.t("Spielen", "Play")),
+            (Page::Training, "puzzle.svg", "Training"),
+            (
+                Page::Insights,
+                "chart-column.svg",
+                l.t("Statistik", "Insights"),
+            ),
+            (Page::Tools, "wrench.svg", l.t("Werkzeuge", "Tools")),
+            (
+                Page::Settings,
+                "settings.svg",
+                l.t("Einstellungen", "Settings"),
+            ),
+        ];
+        let s = st(cx);
+        let job =
+            s.job.as_ref().map(|j| {
+                let waiting = s.queue.len();
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .p(px(10.))
+                    .rounded(px(10.))
+                    .bg(p.raised)
+                    .when(wide, |d| {
+                        d.child(div().text_size(px(12.)).text_color(p.muted).child(
+                            if waiting > 0 {
+                                format!("{} (+{waiting})", l.t("Analyse läuft", "Reviewing"))
+                            } else {
+                                l.t("Analyse läuft", "Reviewing").to_owned()
+                            },
+                        ))
+                    })
+                    .child(progress(j.done as f32 / j.total.max(1) as f32, p.flash, cx))
+            });
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(px(width))
+            .h_full()
+            .p(px(12.))
+            .gap(px(4.))
+            .bg(p.panel)
+            .border_r_1()
+            .border_color(p.border)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .pb(px(14.))
+                    .pt(px(6.))
+                    .when(!wide, |d| d.justify_center())
+                    .child(logo(34.))
+                    .when(wide, |d| {
+                        d.child(
+                            div()
+                                .text_size(px(19.))
+                                .font_weight(FontWeight::BOLD)
+                                .child("flashchess"),
+                        )
+                    }),
+            )
+            .children(items.map(|(page, image, label)| {
+                let on = self.page == page;
+                div()
+                    .id(label)
+                    .role(gpui::accesskit::Role::Button)
+                    .aria_label(label)
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .h(px(42.))
+                    .px(px(12.))
+                    .rounded(px(10.))
+                    .cursor_pointer()
+                    .text_size(px(15.))
+                    .text_color(if on { p.text } else { p.muted })
+                    .when(on, |d| {
+                        d.bg(p.accent.opacity(0.22))
+                            .font_weight(FontWeight::SEMIBOLD)
+                    })
+                    .hover(move |s| s.bg(if on { p.accent.opacity(0.28) } else { p.raised }))
+                    .when(!wide, |d| d.justify_center().px_0().tooltip(ui::tip(label)))
+                    .child(icon(image, 20., if on { p.accent } else { p.muted }))
+                    .when(wide, |d| d.child(label))
+                    .on_click(move |_, _, cx| go(page, cx))
+            }))
+            .child(div().flex_1())
+            .children(job)
+    }
+
+    /// Eigene Titelleiste, falls der Desktop keine zeichnet (etwa GNOME/Wayland).
+    fn titlebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = pal(cx);
+        let l = lang(cx);
+        div()
+            .id("titlebar")
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(px(40.))
+            .pl(px(14.))
+            .pr(px(4.))
+            .bg(p.panel)
+            .border_b_1()
+            .border_color(p.border)
+            .on_mouse_down(MouseButton::Left, |e, window, _| {
+                if e.click_count == 2 {
+                    window.zoom_window();
+                } else {
+                    window.start_window_move();
+                }
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .text_size(px(13.))
+                    .text_color(p.muted)
+                    .child("flashchess"),
+            )
+            .child(
+                div()
+                    .flex()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(
+                        icon_button("min", "chevron-down.svg", l.t("Minimieren", "Minimise"))
+                            .on_click(|_, w, _| w.minimize_window()),
+                    )
+                    .child(
+                        icon_button("max", "maximize-2.svg", l.t("Maximieren", "Maximise"))
+                            .on_click(|_, w, _| w.zoom_window()),
+                    )
+                    .child(
+                        icon_button("close", "x.svg", l.t("Schließen", "Close"))
+                            .on_click(|_, _, cx| cx.quit()),
+                    ),
+            )
+    }
+}
+
+fn resize_edges(window: &Window) -> Vec<gpui::Div> {
+    const T: f32 = 6.;
+    let size = window.viewport_size();
+    let (w, h) = (size.width.as_f32(), size.height.as_f32());
+    let c = T * 2.;
+    use CursorStyle as C;
+    use ResizeEdge as E;
+    [
+        (E::Top, C::ResizeUpDown, c, 0., w - 2. * c, T),
+        (E::Bottom, C::ResizeUpDown, c, h - T, w - 2. * c, T),
+        (E::Left, C::ResizeLeftRight, 0., c, T, h - 2. * c),
+        (E::Right, C::ResizeLeftRight, w - T, c, T, h - 2. * c),
+        (E::TopLeft, C::ResizeUpLeftDownRight, 0., 0., c, c),
+        (E::BottomRight, C::ResizeUpLeftDownRight, w - c, h - c, c, c),
+        (E::TopRight, C::ResizeUpRightDownLeft, w - c, 0., c, c),
+        (E::BottomLeft, C::ResizeUpRightDownLeft, 0., h - c, c, c),
+    ]
+    .map(|(edge, cursor, x, y, w, h)| {
+        div()
+            .absolute()
+            .left(px(x))
+            .top(px(y))
+            .w(px(w))
+            .h(px(h))
+            .cursor(cursor)
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                cx.stop_propagation();
+                window.start_window_resize(edge);
+            })
+    })
+    .into()
+}
+
+impl Render for Shell {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = pal(cx);
+        let own_frame = matches!(window.window_decorations(), Decorations::Client { .. });
+        let content = match self.page {
+            Page::Home => self.home.clone().into_any_element(),
+            Page::Library => self.library.clone().into_any_element(),
+            Page::Board => self.game.clone().into_any_element(),
+            Page::Play => self.play.clone().into_any_element(),
+            Page::Training => self.training.clone().into_any_element(),
+            Page::Insights => self.insights.clone().into_any_element(),
+            Page::Tools => self.tools.clone().into_any_element(),
+            Page::Settings => self.settings.clone().into_any_element(),
+        };
+        let toast = st(cx).toast.clone().map(|(text, error)| {
+            let color = if error { p.bad } else { p.good };
+            div()
+                .absolute()
+                .bottom(px(24.))
+                .left_0()
+                .w_full()
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .max_w(px(640.))
+                        .px(px(18.))
+                        .py(px(12.))
+                        .rounded(px(12.))
+                        .bg(p.raised)
+                        .border_1()
+                        .border_color(color)
+                        .shadow_lg()
+                        .text_size(px(14.))
+                        .child(icon(
+                            if error { "circle-x.svg" } else { "check.svg" },
+                            18.,
+                            color,
+                        ))
+                        .child(div().min_w_0().child(text)),
+                )
+        });
+        div()
+            .relative()
+            .flex()
+            .flex_col()
+            .size_full()
+            .bg(p.bg)
+            .text_color(p.text)
+            .font_family("Inter")
+            .when(own_frame, |d| d.child(self.titlebar(cx)))
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.sidebar(window, cx))
+                    .child(div().flex_1().min_w_0().h_full().child(content)),
+            )
+            .children(toast)
+            .when(own_frame && !window.is_maximized(), |d| {
+                d.children(resize_edges(window))
+            })
+    }
+}
+
+fn main() {
+    // Mehr Details mit RUST_LOG=info.
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
+    let self_test = std::env::args().nth(1).as_deref() == Some("--self-test");
+    if self_test {
+        self_test::watchdog();
+    }
+    let app = gpui_platform::application()
+        .with_assets(Assets)
+        .with_quit_mode(QuitMode::LastWindowClosed);
+    app.run(move |cx: &mut App| {
+        let fonts = [FONT_REGULAR, FONT_MEDIUM, FONT_SEMIBOLD, FONT_BOLD].map(Cow::Borrowed);
+        if let Err(e) = cx.text_system().add_fonts(fonts.into()) {
+            log::error!("Schriften konnten nicht geladen werden: {e:#}");
+        }
+        input::bind_keys(cx);
+        game_view::bind_keys(cx);
+        tools_view::bind_keys(cx);
+        cx.bind_keys([KeyBinding::new(secondary!("q"), Quit, None)]);
+        cx.on_action(|_: &Quit, cx| cx.quit());
+        store::init(cx);
+
+        let bounds = Bounds::centered(None, size(px(1360.), px(880.)), cx);
+        cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_min_size: Some(size(px(940.), px(640.))),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("flashchess".into()),
+                    ..Default::default()
+                }),
+                app_id: Some("flashchess".into()),
+                icon: window_icon(),
+                ..Default::default()
+            },
+            move |window, cx| {
+                // PGN-Dateien als Argument: „Öffnen mit flashchess“.
+                let files: Vec<_> = std::env::args_os().skip(1).map(Into::into).collect();
+                let shell = cx.new(|cx| Shell::new(window, cx));
+                if self_test {
+                    self_test::start(window, cx);
+                } else if !files.is_empty() {
+                    store(cx).update(cx, |s, cx| s.import_files(files, cx));
+                }
+                shell
+            },
+        )
+        .detach_and_log_err(cx);
+        cx.activate(true);
+    });
+}
+
+fn window_icon() -> Option<std::sync::Arc<image::RgbaImage>> {
+    let rgba = flashchess_core::export::svg_rgba(assets::LOGO, 128).ok()?;
+    image::RgbaImage::from_raw(128, 128, rgba).map(Into::into)
+}

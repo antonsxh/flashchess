@@ -1,4 +1,25 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#0891b2"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="32" font-weight="600" fill="#ffffff">F</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="flashchess">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6a4bea"/>
+      <stop offset="1" stop-color="#241a5c"/>
+    </linearGradient>
+    <linearGradient id="bolt" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffe680"/>
+      <stop offset="1" stop-color="#ffab1a"/>
+    </linearGradient>
+    <mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <rect width="512" height="512" fill="#fff"/>
+      <path d="M352 92L268 250H328L282 404L440 210H372L430 92Z" fill="#000" stroke="#000" stroke-width="26" stroke-linejoin="round"/>
+      <path d="M352 92L328 250L282 404L520 404V60Z" fill="#000"/>
+    </mask>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <g mask="url(#cut)" fill="#f7f5ff">
+    <path d="M140 386C138 318 210 300 226 240C204 262 184 264 166 280C146 298 112 296 98 272C88 254 92 238 104 222C126 192 138 176 146 150C152 130 166 114 184 104L178 58C177 49 187 44 194 50L238 84C330 88 400 160 400 260V386Z"/>
+  </g>
+  <rect x="112" y="402" width="288" height="48" rx="22" fill="#f7f5ff"/>
+  <path d="M176 158C186 146 204 146 212 158C204 172 184 172 176 158Z" fill="#2f2279"/>
+  <circle cx="122" cy="256" r="7" fill="#2f2279"/>
+  <path fill="url(#bolt)" stroke="url(#bolt)" stroke-width="8" stroke-linejoin="round" d="M352 92L268 250H328L288 388L440 210H372L430 92Z"/>
 </svg>

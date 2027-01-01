@@ -1,0 +1,7 @@
+[alias]
+xtask = "run --quiet --package xtask --"
+
+# Ohne die Visual-C++-Laufzeit als Voraussetzung: das Programm läuft so auch
+# auf einem frisch installierten Windows.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

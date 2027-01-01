@@ -1,0 +1,26 @@
+[package]
+name = "flashchess"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+env_logger = "0.11"
+flashchess-core = { path = "../core" }
+futures = "0.3"
+gpui = "0.3.0"
+# Ohne diese Features startet GPUI unter Linux ohne Fenster und unter macOS ohne Schriften.
+gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland", "x11"] }
+image = { version = "0.25", default-features = false }
+log = "0.4"
+rodio = { version = "0.23", default-features = false, features = ["playback"] }
+unicode-segmentation = "1"
+
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
