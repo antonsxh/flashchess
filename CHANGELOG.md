@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The home page greets you with your latest game that has not been reviewed yet and gets new games with one click
+- The game list shows the opening of every game, finds games by it and can be limited to games without a review. The delete button only appears on the row under the mouse
+- The statistics say when they are based on too few reviews and offer to review more
 - Introduction on first start: language and look, load your games, straight into the first review – with an example game for everyone without an account. It can be shown again from the settings
 - "Next key moment" (N, back with Shift+N) jumps to the next mistake or great move in a review
 - New look: neutral greys with the yellow of the logo as the only accent, in light and dark

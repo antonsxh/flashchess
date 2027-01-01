@@ -2,7 +2,9 @@
 
 use flashchess_core::{
     game::{Source, parse_fen},
+    lang::Lang,
     puzzles::today,
+    stats::my_color,
 };
 use gpui::{
     ClipboardItem, Context, Div, Entity, ExternalPaths, FontWeight, PathPromptOptions, Window, div,
@@ -33,6 +35,8 @@ pub struct Home {
     chesscom: Entity<TextInput>,
     lichess: Entity<TextInput>,
     fen: Entity<TextInput>,
+    /// Shows the full import card even though an account is known.
+    importing: bool,
 }
 
 impl Home {
@@ -63,7 +67,115 @@ impl Home {
             chesscom,
             lichess,
             fen,
+            importing: false,
         }
+    }
+
+    /// One click per known account instead of typing the name again.
+    fn refresh_card(&self, accounts: Vec<(Source, String)>, cx: &Context<Self>) -> Div {
+        let l = lang(cx);
+        let busy = st(cx).importing;
+        card(cx).p(px(14.)).child(
+            row()
+                .flex_wrap()
+                .children(accounts.into_iter().map(|(source, user)| {
+                    let (id, site) = match source {
+                        Source::ChessCom => ("refresh-cc", "Chess.com"),
+                        _ => ("refresh-li", "Lichess"),
+                    };
+                    let label = if busy {
+                        l.t("Lädt …", "Loading …").to_owned()
+                    } else {
+                        format!("{} · {site}", l.t("Neue Partien holen", "Get new games"))
+                    };
+                    button(id, label)
+                        .icon("refresh-cw.svg")
+                        .tip(user.clone())
+                        .disabled(busy)
+                        .on_click(move |_, _, cx| {
+                            let user = user.clone();
+                            store(cx).update(cx, |s, cx| s.import_online(source, user, 50, cx));
+                        })
+                }))
+                .child(div().flex_1())
+                .child(
+                    button(
+                        "more",
+                        l.t("Anderer Name, PGN oder FEN", "Other name, PGN or FEN"),
+                    )
+                    .kind(Kind::Ghost)
+                    .icon("plus.svg")
+                    .on_click(cx.listener(|t, _, _, cx| {
+                        t.importing = true;
+                        cx.notify();
+                    })),
+                ),
+        )
+    }
+
+    /// The latest game that has not been reviewed, ready to go.
+    fn next_card(&self, cx: &Context<Self>) -> Option<Div> {
+        let l = lang(cx);
+        let p = pal(cx);
+        let s = st(cx);
+        let g = s
+            .library
+            .games()
+            .iter()
+            .find(|g| g.review.is_none() && !g.plies.is_empty())?;
+        let me = my_color(g, &s.settings);
+        let title = match me {
+            Some(me) => {
+                let opponent = g.player(me.other());
+                match (g.winner(), l) {
+                    (Some(w), Lang::De) if w == me => format!("Dein Sieg gegen {opponent}"),
+                    (Some(w), Lang::En) if w == me => format!("Your win against {opponent}"),
+                    (Some(_), Lang::De) => format!("Deine Niederlage gegen {opponent}"),
+                    (Some(_), Lang::En) => format!("Your loss against {opponent}"),
+                    (None, Lang::De) => format!("Deine Partie gegen {opponent}"),
+                    (None, Lang::En) => format!("Your game against {opponent}"),
+                }
+            }
+            None => format!("{} – {}", g.white, g.black),
+        };
+        let details: Vec<String> = [
+            s.opening(g).map(str::to_owned),
+            (!g.date.is_empty()).then(|| g.date.replace('.', "-")),
+            Some(format!(
+                "{} {}",
+                g.plies.len().div_ceil(2),
+                l.t("Züge", "moves")
+            )),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let id = g.id.clone();
+        Some(
+            card(cx).child(
+                row()
+                    .gap(px(16.))
+                    .child(icon("search-check.svg", 26., p.flash))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(px(3.))
+                            .child(h2(title).truncate())
+                            .child(muted(details.join(" · "), cx).truncate()),
+                    )
+                    .child(
+                        button("next-game", l.t("Jetzt analysieren", "Review now"))
+                            .primary()
+                            .icon("zap.svg")
+                            .on_click(move |_, _, cx| {
+                                store(cx).update(cx, |s, cx| s.open_and_review(&id, cx));
+                            }),
+                    ),
+            ),
+        )
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
@@ -271,13 +383,51 @@ impl Render for Home {
             1 => l.t("1 Tag in Folge", "1 day streak").to_owned(),
             n => format!("{n} {}", l.t("Tage in Folge", "day streak")),
         };
+        let accounts = s.accounts();
+        let returning = !s.library.games().is_empty();
+        let refresh = (returning && !accounts.is_empty() && !self.importing)
+            .then(|| self.refresh_card(accounts.clone(), cx));
+        let (title, text) = if returning {
+            let reviewed = s
+                .library
+                .games()
+                .iter()
+                .filter(|g| g.review.is_some())
+                .count();
+            let total = s.library.games().len();
+            (
+                match accounts.first() {
+                    Some((_, user)) => {
+                        format!("{}, {user}", l.t("Willkommen zurück", "Welcome back"))
+                    }
+                    None => l.t("Willkommen zurück", "Welcome back").to_owned(),
+                },
+                match l {
+                    Lang::De => format!("{reviewed} von {total} Partien analysiert"),
+                    Lang::En => format!("{reviewed} of {total} games reviewed"),
+                },
+            )
+        } else {
+            (
+                l.t(
+                    "Versteh jede deiner Partien",
+                    "Understand every game you play",
+                )
+                .to_owned(),
+                l.t(
+                    "Unbegrenzte Analyse mit Stockfish – direkt auf deinem Rechner.",
+                    "Unlimited analysis with Stockfish – right on your computer.",
+                )
+                .to_owned(),
+            )
+        };
         page(
             "home",
             div()
                 .child(
                     row()
                         .gap(px(18.))
-                        .child(logo(64.))
+                        .when(!returning, |d| d.child(logo(64.)))
                         .child(
                             div()
                                 .flex()
@@ -287,18 +437,13 @@ impl Render for Home {
                                         .text_size(px(30.))
                                         .line_height(px(38.))
                                         .font_weight(FontWeight::BOLD)
-                                        .child(l.t("Versteh jede deiner Partien", "Understand every game you play")),
+                                        .child(title),
                                 )
-                                .child(muted(
-                                    l.t(
-                                        "Unbegrenzte Analyse mit Stockfish – direkt auf deinem Rechner.",
-                                        "Unlimited analysis with Stockfish – right on your computer.",
-                                    ),
-                                    cx,
-                                )),
+                                .child(muted(text, cx)),
                         ),
                 )
-                .child(self.import_card(cx))
+                .children(self.next_card(cx))
+                .child(refresh.unwrap_or_else(|| self.import_card(cx)))
                 .child(
                     div()
                         .flex()
@@ -307,21 +452,30 @@ impl Render for Home {
                             "daily",
                             "calendar-days.svg",
                             l.t("Aufgabe des Tages", "Daily puzzle"),
-                            if daily_done { l.t("Heute schon gelöst", "Solved today").into() } else { streak_text },
+                            if daily_done {
+                                l.t("Heute schon gelöst", "Solved today").into()
+                            } else {
+                                streak_text
+                            },
                             Page::Training,
                         ))
                         .child(tile(
                             "bots",
                             "swords.svg",
                             l.t("Gegen Bots spielen", "Play against bots"),
-                            l.t("Acht Gegner von 400 bis Stockfish", "Eight opponents from 400 to Stockfish").into(),
+                            l.t(
+                                "Acht Gegner von 400 bis Stockfish",
+                                "Eight opponents from 400 to Stockfish",
+                            )
+                            .into(),
                             Page::Play,
                         ))
                         .child(tile(
                             "analyse",
                             "search-check.svg",
                             l.t("Analysebrett", "Analysis board"),
-                            l.t("Stellungen frei untersuchen", "Explore any position").into(),
+                            l.t("Stellungen frei untersuchen", "Explore any position")
+                                .into(),
                             Page::Board,
                         )),
                 )
@@ -336,7 +490,13 @@ impl Render for Home {
                                     .on_click(|_, _, cx| go(Page::Library, cx)),
                             ),
                     )
-                    .child(div().flex().flex_col().gap(px(6.)).children(recent.iter().map(|g| game_row(g, cx))))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(6.))
+                            .children(recent.iter().map(|g| game_row(g, cx))),
+                    )
                 }),
         )
         .on_drop(|paths: &ExternalPaths, _, cx| {

@@ -1,8 +1,9 @@
 //! Statistics about the user's own games.
 
 use flashchess_core::{
+    lang::Lang,
     review::{Class, Phase},
-    stats::{Insights, Tally, insights},
+    stats::{Insights, Tally, insights, my_color},
 };
 use gpui::{
     Bounds, Context, Div, FontWeight, Hsla, PathBuilder, Window, canvas, div, fill, point,
@@ -15,6 +16,9 @@ use crate::{
     theme::{class_color, class_name, pal},
     ui::{badge, button, card, h1, h2, muted, page, row, stat},
 };
+
+/// Reviews it takes for averages that mean something.
+const SOLID: usize = 10;
 
 pub struct InsightsView {
     data: Insights,
@@ -227,6 +231,48 @@ impl Render for InsightsView {
                 )
         };
 
+        // A profile built on two games says nothing, so say that and offer the rest.
+        let s = st(cx);
+        let missing: Vec<String> = s
+            .library
+            .games()
+            .iter()
+            .filter(|g| g.review.is_none() && my_color(g, &s.settings).is_some())
+            .take(SOLID.saturating_sub(d.reviewed as usize))
+            .map(|g| g.id.clone())
+            .collect();
+        let foundation = (!missing.is_empty()).then(|| {
+            let n = d.reviewed;
+            let text = match l {
+                Lang::De if n == 1 => "Genauigkeit und Zugqualität beruhen erst auf einer analysierten Partie. Ab etwa zehn werden sie aussagekräftig.".to_owned(),
+                Lang::De => format!("Genauigkeit und Zugqualität beruhen erst auf {n} analysierten Partien. Ab etwa zehn werden sie aussagekräftig."),
+                Lang::En if n == 1 => "Accuracy and move quality are based on a single reviewed game. They become meaningful from about ten.".to_owned(),
+                Lang::En => format!("Accuracy and move quality are based on {n} reviewed games. They become meaningful from about ten."),
+            };
+            let pending = s.queue.len() + usize::from(s.job.is_some());
+            let count = missing.len();
+            let label = match l {
+                _ if pending > 0 => format!("{pending} {}", l.t("in Arbeit", "in progress")),
+                Lang::De => format!("{count} weitere analysieren"),
+                Lang::En => format!("Review {count} more"),
+            };
+            card(cx).child(
+                row()
+                    .gap(px(16.))
+                    .child(div().flex_1().min_w_0().text_size(px(14.)).line_height(px(21.)).child(text))
+                    .child(
+                        button("more-reviews", label)
+                            .primary()
+                            .icon("zap.svg")
+                            .disabled(pending > 0)
+                            .on_click(move |_, _, cx| {
+                                let ids = missing.clone();
+                                store(cx).update(cx, |s, cx| s.review(ids, cx));
+                            }),
+                    ),
+            )
+        });
+
         let advice = d.weakest_phase().filter(|_| d.reviewed >= 3).map(|ph| {
             let text = match ph {
                 Phase::Opening => l.t("Die Eröffnung kostet dich am meisten. Übe deine Varianten im Eröffnungstraining.", "The opening costs you the most. Drill your lines in the opening trainer."),
@@ -240,6 +286,7 @@ impl Render for InsightsView {
             "insights",
             div()
                 .child(h1(l.t("Statistik", "Insights")))
+                .children(foundation)
                 .child(
                     card(cx)
                         .child(

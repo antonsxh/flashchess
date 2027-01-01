@@ -79,6 +79,7 @@ pub fn game_row(g: &Arc<Game>, cx: &App) -> Stateful<gpui::Div> {
         let (a, b) = (r.side(c), r.side(c.other()));
         let highlights = [Class::Brilliant, Class::Mistake, Class::Blunder];
         row()
+            .justify_end()
             .gap(px(12.))
             .children(highlights.into_iter().filter(|k| a.count(*k) > 0).map(|k| {
                 row()
@@ -88,7 +89,7 @@ pub fn game_row(g: &Arc<Game>, cx: &App) -> Stateful<gpui::Div> {
             }))
             .child(
                 div()
-                    .w(px(104.))
+                    .min_w(px(58.))
                     .flex()
                     .justify_end()
                     .text_size(px(14.))
@@ -120,6 +121,7 @@ pub fn game_row(g: &Arc<Game>, cx: &App) -> Stateful<gpui::Div> {
     };
     let game = g.clone();
     let delete = g.id.clone();
+    let confirming = s.confirm_delete.as_ref() == Some(&g.id);
     div()
         .id(gpui::SharedString::from(g.id.clone()))
         .group("row")
@@ -156,9 +158,18 @@ pub fn game_row(g: &Arc<Game>, cx: &App) -> Stateful<gpui::Div> {
         )
         .child(
             div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(13.))
+                .text_color(p.muted)
+                .child(s.opening(g).unwrap_or("")),
+        )
+        .child(
+            div()
                 .flex()
                 .flex_col()
-                .w(px(112.))
+                .w(px(92.))
                 .flex_none()
                 .gap(px(3.))
                 .child(div().text_size(px(13.)).child(match g.result.as_str() {
@@ -167,17 +178,32 @@ pub fn game_row(g: &Arc<Game>, cx: &App) -> Stateful<gpui::Div> {
                 }))
                 .child(muted(g.date.replace('.', "-"), cx)),
         )
-        .child(status)
         .child(
-            if s.confirm_delete.as_ref() == Some(&g.id) {
-                button("delete", l.t("Löschen?", "Delete?")).danger()
-            } else {
-                icon_button("delete", "trash-2.svg", l.t("Löschen", "Delete"))
-            }
-            .on_click(move |_, _, cx| {
-                cx.stop_propagation();
-                store(cx).update(cx, |s, cx| s.delete_game(&delete, cx));
-            }),
+            div()
+                .flex()
+                .flex_none()
+                .justify_end()
+                .w(px(200.))
+                .child(status),
+        )
+        .child(
+            div()
+                .flex_none()
+                // Only the row under the mouse offers to delete.
+                .when(!confirming, |d| {
+                    d.opacity(0.).group_hover("row", |s| s.opacity(1.))
+                })
+                .child(
+                    if confirming {
+                        button("delete", l.t("Löschen?", "Delete?")).danger()
+                    } else {
+                        icon_button("delete", "trash-2.svg", l.t("Löschen", "Delete"))
+                    }
+                    .on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        store(cx).update(cx, |s, cx| s.delete_game(&delete, cx));
+                    }),
+                ),
         )
         .on_click(move |_, _, cx| {
             let g = game.clone();
@@ -201,6 +227,7 @@ pub struct LibraryView {
     speed: Option<Speed>,
     color: Option<Color>,
     outcome: Option<Outcome>,
+    reviewed: Option<bool>,
 }
 
 impl LibraryView {
@@ -225,6 +252,7 @@ impl LibraryView {
             speed: None,
             color: None,
             outcome: None,
+            reviewed: None,
         }
     }
 
@@ -237,6 +265,7 @@ impl LibraryView {
             .iter()
             .filter(|g| self.source.is_none_or(|x| g.source == x))
             .filter(|g| self.speed.is_none_or(|x| g.speed() == x))
+            .filter(|g| self.reviewed.is_none_or(|x| g.review.is_some() == x))
             .filter(|g| {
                 if self.color.is_none() && self.outcome.is_none() {
                     return true;
@@ -256,11 +285,7 @@ impl LibraryView {
                 if words.is_empty() {
                     return true;
                 }
-                let opening = g
-                    .review
-                    .as_ref()
-                    .and_then(|r| r.opening.as_deref())
-                    .unwrap_or("");
+                let opening = s.opening(g).unwrap_or("");
                 let hay = format!("{} {} {} {} {opening}", g.white, g.black, g.date, g.event)
                     .to_lowercase();
                 words.iter().all(|w| hay.contains(w))
@@ -328,6 +353,13 @@ impl Render for LibraryView {
                 l.t("Verloren", "Lost"),
                 outcome,
                 Outcome::Lost
+            ))
+            .child(separator())
+            .child(chip!(
+                "open",
+                l.t("Nicht analysiert", "Not reviewed"),
+                reviewed,
+                false
             ));
 
         let count = games.len();
