@@ -5,7 +5,7 @@
 
 use std::{
     process::exit,
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
     thread,
     time::Duration,
 };
@@ -20,13 +20,18 @@ const TIMEOUT: Duration = Duration::from_secs(120);
 /// So viele gezeichnete Bilder gelten als Beweis, dass die Ausgabe läuft.
 const FRAMES: usize = 3;
 
+static OPENED: AtomicBool = AtomicBool::new(false);
 static DRAWN: AtomicUsize = AtomicUsize::new(0);
 
 /// Unabhängig von GPUI, damit auch ein hängendes Fenster auffällt.
 pub fn watchdog() {
     thread::spawn(|| {
         thread::sleep(TIMEOUT);
-        eprintln!("Selbsttest: Zeitüberschreitung");
+        eprintln!(
+            "Selbsttest: Zeitüberschreitung (Fenster geöffnet: {}, Bilder: {})",
+            OPENED.load(Ordering::Relaxed),
+            DRAWN.load(Ordering::Relaxed),
+        );
         exit(1);
     });
 }
@@ -41,6 +46,7 @@ fn count_frame(window: &Window) {
 }
 
 pub fn start(window: &mut Window, cx: &mut App) {
+    OPENED.store(true, Ordering::Relaxed);
     count_frame(window);
     let Some(engine) = st(cx).engine.clone() else {
         eprintln!("Selbsttest: keine Engine gefunden");
