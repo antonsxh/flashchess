@@ -100,6 +100,10 @@ impl Button {
         self.full = true;
         self
     }
+    pub fn tip(mut self, text: impl Into<SharedString>) -> Self {
+        self.tip = Some(text.into());
+        self
+    }
     pub fn on_click(mut self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
         self.click = Some(Box::new(f));
         self

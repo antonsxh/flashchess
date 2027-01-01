@@ -154,21 +154,37 @@ impl Review {
         phase_of(self.middlegame, self.endgame, ply)
     }
 
-    /// Die entscheidenden Momente: größte Ausschläge und Glanzzüge.
+    /// How much a move deserves a stop while replaying, `None` for ordinary ones.
+    /// Mistakes always outrank great moves, whose weight is at most 25.
+    fn highlight_weight(m: &MoveReview) -> Option<f64> {
+        match m.class {
+            Class::Brilliant => Some(60.0),
+            Class::Great => Some(m.gap / 4.0),
+            c if c.is_serious() => Some(30.0 + m.loss),
+            _ => None,
+        }
+    }
+
+    /// Every move worth a stop, in game order.
+    pub fn highlights(&self) -> impl DoubleEndedIterator<Item = usize> + '_ {
+        (0..self.moves.len()).filter(|&i| Self::highlight_weight(&self.moves[i]).is_some())
+    }
+
+    /// Ply of the closest highlight after (or before) the position at `ply`.
+    pub fn highlight_from(&self, ply: usize, forward: bool) -> Option<usize> {
+        let mut plies = self.highlights().map(|i| i + 1);
+        if forward {
+            plies.find(|&p| p > ply)
+        } else {
+            plies.rfind(|&p| p < ply)
+        }
+    }
+
+    /// The `max` most important highlights, in game order.
     pub fn key_moments(&self, max: usize) -> Vec<usize> {
         let mut v: Vec<(usize, f64)> = self
-            .moves
-            .iter()
-            .enumerate()
-            .filter_map(|(i, m)| {
-                let weight = match m.class {
-                    Class::Brilliant => 60.0,
-                    Class::Great => m.gap / 4.0,
-                    c if c.is_serious() => m.loss,
-                    _ => return None,
-                };
-                Some((i, weight))
-            })
+            .highlights()
+            .filter_map(|i| Some((i, Self::highlight_weight(&self.moves[i])?)))
             .collect();
         v.sort_by(|a, b| b.1.total_cmp(&a.1));
         v.truncate(max);
@@ -629,6 +645,34 @@ mod tests {
         let r = build_review(&g, &pos, &evals, "Test".into(), 14);
         assert_eq!(r.moves[3].class, Class::Blunder);
         assert_eq!(r.moves[4].class, Class::Miss);
+    }
+
+    #[test]
+    fn highlights_can_be_stepped_through_and_favour_mistakes() {
+        let g = parse_pgn("1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 *")
+            .games
+            .remove(0);
+        let evals: Vec<_> = (0..7).map(|_| ev(30, &[("a2a3", 30)])).collect();
+        let mut r = build_review(&g, &g.positions(), &evals, "Test".into(), 14);
+        for (i, class, gap, loss) in [
+            (0, Class::Best, 0.0, 0.0),
+            (1, Class::Great, 100.0, 0.0),
+            (2, Class::Inaccuracy, 0.0, 8.0),
+            (3, Class::Mistake, 0.0, 11.0),
+            (4, Class::Good, 0.0, 0.0),
+            (5, Class::Brilliant, 0.0, 0.0),
+        ] {
+            r.moves[i].class = class;
+            r.moves[i].gap = gap;
+            r.moves[i].loss = loss;
+        }
+        assert_eq!(r.highlights().collect::<Vec<_>>(), [1, 3, 5]);
+        assert_eq!(r.key_moments(2), [3, 5]);
+        assert_eq!(r.highlight_from(0, true), Some(2));
+        assert_eq!(r.highlight_from(2, true), Some(4));
+        assert_eq!(r.highlight_from(6, true), None);
+        assert_eq!(r.highlight_from(6, false), Some(4));
+        assert_eq!(r.highlight_from(2, false), None);
     }
 
     #[test]
