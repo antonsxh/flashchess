@@ -4,6 +4,7 @@
   pkg-config,
   makeWrapper,
   alsa-lib,
+  aws-lc,
   fontconfig,
   freetype,
   libGL,
@@ -44,6 +45,8 @@ rustPlatform.buildRustPackage {
   ];
   buildInputs = [
     alsa-lib
+    # nixpkgs bindet aws-lc-sys an diese Bibliothek, statt sie mitzubauen.
+    aws-lc
     fontconfig
     freetype
     libxcb
