@@ -46,6 +46,7 @@ pub enum StoreEvent {
     OpenGame(Arc<Game>),
     /// Open a position without a game on the analysis board.
     OpenFen(String),
+    ShowOnboarding,
 }
 
 pub struct Job {
@@ -86,12 +87,14 @@ impl Global for Shared {}
 
 pub fn init(cx: &mut App) {
     let dir = data_dir();
-    let settings: Settings = load_json(&dir.join("settings.json"));
+    let mut settings: Settings = load_json(&dir.join("settings.json"));
+    let library = Library::open(dir.join("games"));
+    settings.onboarded |= !library.games().is_empty();
     cx.set_global(Palette::new(settings.dark));
     flashchess_core::lang::set_current(settings.lang);
     let store = cx.new(|_| Store {
         engine: engine_install::locate(settings.engine_path.as_deref(), &dir),
-        library: Library::open(dir.join("games")),
+        library,
         training: load_json(&dir.join("training.json")),
         settings,
         install: Install::Idle,
@@ -226,6 +229,18 @@ impl Store {
         self.change(cx, |s| s.engine_path = path);
         self.engine = engine_install::locate(self.settings.engine_path.as_deref(), &self.dir);
         cx.notify();
+    }
+
+    /// Leaves the introduction, either into the review of a game or to the home page.
+    pub fn finish_onboarding(&mut self, game: Option<&str>, cx: &mut Context<Self>) {
+        self.change(cx, |s| s.onboarded = true);
+        let Some(g) = game.and_then(|id| self.library.get(id).cloned()) else {
+            return cx.emit(StoreEvent::Navigate(Page::Home));
+        };
+        cx.emit(StoreEvent::OpenGame(g.clone()));
+        if g.review.is_none() {
+            self.review([g.id.clone()], cx);
+        }
     }
 
     // ------------------------------------------------------------- Import

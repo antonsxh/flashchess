@@ -17,6 +17,7 @@ Native Desktop-App für Linux, Windows und macOS, geschrieben in Rust mit <a hre
 ## Was die App kann
 
 - **Partien holen:** Chess.com- oder Lichess-Name, Lichess-Link, PGN (Datei, Zwischenablage, Ziehen und Ablegen, auch viele auf einmal), FEN
+- **Schneller Einstieg:** eine kurze Einführung führt vom Benutzernamen direkt zum ersten Review
 - **Partie-Review:** elf Zugklassen, Genauigkeit, geschätzte Spielstärke, Phasen, Verlaufsgraph, Coach-Texte, „Fehler wiederholen“ und ein Button, der zum nächsten Schlüsselmoment springt
 - **Analysebrett:** Live-Engine mit bis zu fünf Varianten, Drohungsanzeige, Varianten ausprobieren, Eröffnungs-Explorer
 - **Training:** 4.901 Aufgaben nach Motiven mit eigener Wertung, Tagesaufgabe, eigene Fehler, Woodpecker-Sätze, Eröffnungstrainer mit Wiederholungen

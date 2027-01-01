@@ -7,14 +7,14 @@ use flashchess_core::{
     settings::{BoardTheme, Naming, PieceSet, Settings},
     shakmaty::{Color, Piece, Role},
 };
-use gpui::{Context, Div, PathPromptOptions, Window, div, img, prelude::*, px, rgb};
+use gpui::{App, Context, Div, PathPromptOptions, Window, div, img, prelude::*, px, rgb};
 
 use crate::{
     board::piece_image_from,
     game_view::view_toggles,
-    store::{Install, lang, st, store},
+    store::{Install, StoreEvent, lang, st, store},
     theme::{class_name, pal},
-    ui::{Kind, badge, button, card, h1, h2, icon, muted, page, progress, row},
+    ui::{Button, Kind, badge, button, card, col, h1, h2, icon, muted, page, progress, row},
 };
 
 pub struct SettingsView;
@@ -28,6 +28,92 @@ impl SettingsView {
 
 fn set(cx: &mut gpui::App, f: impl FnOnce(&mut Settings)) {
     store(cx).update(cx, |s, cx| s.change(cx, f));
+}
+
+fn choice(id: &'static str, label: &str, on: bool, f: fn(&mut Settings)) -> Button {
+    button(id, label.to_owned())
+        .kind(Kind::Ghost)
+        .selected(on)
+        .on_click(move |_, _, cx| set(cx, f))
+}
+
+pub fn language_and_theme(cx: &App) -> Div {
+    let s = &st(cx).settings;
+    let l = s.lang;
+    row()
+        .child(choice("dark", l.t("Dunkel", "Dark"), s.dark, |s| s.dark = true).icon("moon.svg"))
+        .child(choice("light", l.t("Hell", "Light"), !s.dark, |s| s.dark = false).icon("sun.svg"))
+        .child(div().w(px(20.)))
+        .child(choice("de", "Deutsch", l == Lang::De, |s| {
+            s.lang = Lang::De
+        }))
+        .child(choice("en", "English", l == Lang::En, |s| {
+            s.lang = Lang::En
+        }))
+}
+
+pub fn boards(cx: &App) -> Div {
+    let (l, p) = (lang(cx), pal(cx));
+    let current = st(cx).settings.board;
+    let boards = BoardTheme::ALL.map(|t| {
+        let (a, b) = t.colors();
+        let on = current == t;
+        div()
+            .id(t.name(Lang::En))
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(6.))
+            .cursor_pointer()
+            .child(
+                div()
+                    .size(px(68.))
+                    .rounded(px(10.))
+                    .overflow_hidden()
+                    .border_2()
+                    .border_color(if on { p.flash } else { p.border })
+                    .flex()
+                    .flex_wrap()
+                    .child(div().size(px(32.)).bg(rgb(a)))
+                    .child(div().size(px(32.)).bg(rgb(b)))
+                    .child(div().size(px(32.)).bg(rgb(b)))
+                    .child(div().size(px(32.)).bg(rgb(a))),
+            )
+            .child(muted(t.name(l), cx))
+            .on_click(move |_, _, cx| set(cx, |s| s.board = t))
+    });
+    div().flex().gap(px(16.)).children(boards)
+}
+
+/// Download button for Stockfish with its progress.
+pub fn engine_install(cx: &App) -> Div {
+    let (l, p) = (lang(cx), pal(cx));
+    let install = &st(cx).install;
+    col()
+        .map(|d| match install {
+            Install::Running(f) => d
+                .child(progress(*f, p.accent, cx))
+                .child(muted(format!("{:.0} %", f * 100.), cx)),
+            Install::Failed(e) => {
+                d.child(div().text_size(px(14.)).text_color(p.bad).child(e.clone()))
+            }
+            Install::Idle => d,
+        })
+        .child(
+            row().child(
+                button(
+                    "install",
+                    match l {
+                        Lang::De => format!("{VERSION} laden"),
+                        Lang::En => format!("Download {VERSION}"),
+                    },
+                )
+                .primary()
+                .icon("download.svg")
+                .disabled(matches!(install, Install::Running(_)))
+                .on_click(|_, _, cx| store(cx).update(cx, |s, cx| s.install_engine(cx))),
+            ),
+        )
 }
 
 /// Number with minus and plus.
@@ -109,28 +195,9 @@ impl SettingsView {
                     .child(h2("Stockfish")),
             )
             .child(muted(text, cx))
-            .map(|d| match &s.install {
-                Install::Running(f) => d
-                    .child(progress(*f, p.accent, cx))
-                    .child(muted(format!("{:.0} %", f * 100.), cx)),
-                Install::Failed(e) => {
-                    d.child(div().text_size(px(14.)).text_color(p.bad).child(e.clone()))
-                }
-                Install::Idle => d,
-            })
+            .when(s.engine.is_none(), |d| d.child(engine_install(cx)))
             .child(
                 row()
-                    .when(s.engine.is_none(), |d| {
-                        d.child(
-                            button("install", format!("{VERSION} {}", l.t("laden", "download")))
-                                .primary()
-                                .icon("download.svg")
-                                .disabled(matches!(s.install, Install::Running(_)))
-                                .on_click(|_, _, cx| {
-                                    store(cx).update(cx, |s, cx| s.install_engine(cx))
-                                }),
-                        )
-                    })
                     .child(
                         button(
                             "choose",
@@ -218,39 +285,6 @@ impl Render for SettingsView {
         let l = lang(cx);
         let p = pal(cx);
         let s = st(cx).settings.clone();
-        let choice = |id: &'static str, label: &str, on: bool, f: fn(&mut Settings)| {
-            button(id, label.to_owned())
-                .kind(Kind::Ghost)
-                .selected(on)
-                .on_click(move |_, _, cx| set(cx, f))
-        };
-        let boards = BoardTheme::ALL.map(|t| {
-            let (a, b) = t.colors();
-            let on = s.board == t;
-            div()
-                .id(t.name(Lang::En))
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(px(6.))
-                .cursor_pointer()
-                .child(
-                    div()
-                        .size(px(68.))
-                        .rounded(px(10.))
-                        .overflow_hidden()
-                        .border_2()
-                        .border_color(if on { p.flash } else { p.border })
-                        .flex()
-                        .flex_wrap()
-                        .child(div().size(px(32.)).bg(rgb(a)))
-                        .child(div().size(px(32.)).bg(rgb(b)))
-                        .child(div().size(px(32.)).bg(rgb(b)))
-                        .child(div().size(px(32.)).bg(rgb(a))),
-                )
-                .child(muted(t.name(l), cx))
-                .on_click(move |_, _, cx| set(cx, |s| s.board = t))
-        });
         let mut sets = vec![];
         for set_id in PieceSet::ALL {
             let on = s.pieces == set_id;
@@ -296,16 +330,9 @@ impl Render for SettingsView {
                 .child(
                     card(cx)
                         .child(h2(l.t("Aussehen", "Appearance")))
-                        .child(
-                            row()
-                                .child(choice("dark", l.t("Dunkel", "Dark"), s.dark, |s| s.dark = true).icon("moon.svg"))
-                                .child(choice("light", l.t("Hell", "Light"), !s.dark, |s| s.dark = false).icon("sun.svg"))
-                                .child(div().w(px(20.)))
-                                .child(choice("de", "Deutsch", l == Lang::De, |s| s.lang = Lang::De))
-                                .child(choice("en", "English", l == Lang::En, |s| s.lang = Lang::En)),
-                        )
+                        .child(language_and_theme(cx))
                         .child(muted(l.t("Brett", "Board"), cx))
-                        .child(div().flex().gap(px(16.)).children(boards))
+                        .child(boards(cx))
                         .child(muted(l.t("Figuren", "Pieces"), cx))
                         .child(div().flex().gap(px(16.)).children(sets)),
                 )
@@ -335,7 +362,16 @@ impl Render for SettingsView {
                                 )
                             ),
                             cx,
-                        )),
+                        ))
+                        .child(
+                            row().child(
+                                button("intro", l.t("Einführung erneut zeigen", "Show introduction again"))
+                                    .icon("rotate-ccw.svg")
+                                    .on_click(|_, _, cx| {
+                                        store(cx).update(cx, |_, cx| cx.emit(StoreEvent::ShowOnboarding))
+                                    }),
+                            ),
+                        ),
                 ),
         )
     }

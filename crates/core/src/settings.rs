@@ -84,6 +84,10 @@ pub enum Naming {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// Files written before the introduction existed belong to people who know
+    /// their way around, so a missing value does not mean `false` here.
+    #[serde(default = "yes")]
+    pub onboarded: bool,
     pub lang: Lang,
     pub dark: bool,
     pub board: BoardTheme,
@@ -111,9 +115,14 @@ fn default_workers() -> usize {
     (cores * 3 / 4).clamp(1, 8)
 }
 
+fn yes() -> bool {
+    true
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            onboarded: false,
             lang: Lang::system(),
             dark: true,
             board: BoardTheme::Walnut,
@@ -199,6 +208,8 @@ mod tests {
         let old: Settings = serde_json::from_str(r#"{"board":"Flash","sound":false}"#).unwrap();
         assert_eq!(old.board, BoardTheme::Walnut);
         assert!(!old.sound);
+        assert!(old.onboarded);
+        assert!(!Settings::default().onboarded);
         for t in BoardTheme::ALL {
             let text = serde_json::to_string(&t).unwrap();
             assert_eq!(serde_json::from_str::<BoardTheme>(&text).unwrap(), t);

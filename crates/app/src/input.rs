@@ -12,7 +12,7 @@ use gpui::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::theme::pal;
+use crate::{store::lang, theme::pal};
 
 pub fn bind_keys(cx: &mut App) {
     let ctx = Some("TextInput");
@@ -55,7 +55,8 @@ actions!(
 pub struct TextInput {
     focus_handle: FocusHandle,
     content: SharedString,
-    placeholder: SharedString,
+    /// German and English, so that it follows the language setting.
+    placeholder: (&'static str, &'static str),
     selected_range: Range<usize>,
     selection_reversed: bool,
     marked_range: Option<Range<usize>>,
@@ -280,7 +281,7 @@ impl TextInput {
     }
 
     pub fn new(
-        placeholder: impl Into<SharedString>,
+        placeholder: (&'static str, &'static str),
         content: impl Into<SharedString>,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -289,7 +290,7 @@ impl TextInput {
             focus_handle: cx.focus_handle(),
             selected_range: content.len()..content.len(),
             content,
-            placeholder: placeholder.into(),
+            placeholder,
             selection_reversed: false,
             marked_range: None,
             last_layout: None,
@@ -544,7 +545,10 @@ impl Element for TextElement {
         let style = window.text_style();
 
         let (display_text, text_color) = if content.is_empty() {
-            (input.placeholder.clone(), pal(cx).muted.opacity(0.7))
+            (
+                lang(cx).t(input.placeholder.0, input.placeholder.1).into(),
+                pal(cx).muted.opacity(0.7),
+            )
         } else {
             (content, style.color)
         };
