@@ -254,7 +254,7 @@ impl Default for Training {
 }
 
 pub fn today() -> i64 {
-    let today = jiff::Zoned::now().date();
+    let today = jiff::ZonedDateTime::now().date();
     i64::from(
         jiff::civil::date(1970, 1, 1)
             .until(today)

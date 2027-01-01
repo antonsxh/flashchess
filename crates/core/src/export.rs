@@ -1,6 +1,6 @@
 //! The board as PNG and whole games as animated GIF.
 
-use std::{fmt::Write as _, io::Cursor, sync::Arc};
+use std::{fmt::Write as _, io::Cursor};
 
 use anyhow::{Context, Result};
 use image::{
@@ -171,15 +171,41 @@ fn base64(data: &[u8]) -> String {
     out
 }
 
-fn options() -> usvg::Options<'static> {
-    let mut o = usvg::Options::default();
-    let fonts = Arc::make_mut(&mut o.fontdb);
-    fonts.load_font_data(FONT_SEMIBOLD.to_vec());
-    o
+/// The exports only use one font, so there is nothing to choose from.
+struct Inter;
+
+impl usvg::FontResolver for Inter {
+    fn select_font(&self, _: &usvg::Font) -> Option<usvg::FontKey> {
+        Some(usvg::FontKey(0))
+    }
+
+    fn select_fallback(
+        &self,
+        _: char,
+        _: &usvg::Font,
+        _: &[usvg::FontKey],
+    ) -> Option<usvg::FontKey> {
+        None
+    }
+
+    fn load(&self, _: usvg::FontKey) -> Option<usvg::FontData> {
+        Some(usvg::FontData::new(FONT_SEMIBOLD, 0))
+    }
 }
 
-fn render(svg: &str, opt: &usvg::Options, scale: f32) -> Result<tiny_skia::Pixmap> {
-    let tree = usvg::Tree::from_str(svg, opt)?;
+fn parse(svg: &str) -> Result<usvg::Tree> {
+    let resolvers = usvg::Resolvers {
+        font: &Inter,
+        ..Default::default()
+    };
+    Ok(usvg::Tree::from_str(
+        svg,
+        &usvg::Options::default(),
+        &resolvers,
+    )?)
+}
+
+fn render(tree: &usvg::Tree, scale: f32) -> Result<tiny_skia::Pixmap> {
     let size = tree.size();
     let (w, h) = (
         (size.width() * scale) as u32,
@@ -188,7 +214,7 @@ fn render(svg: &str, opt: &usvg::Options, scale: f32) -> Result<tiny_skia::Pixma
     let mut map = tiny_skia::Pixmap::new(w, h)
         .with_context(|| tr!("Bildgröße ungültig", "Invalid image size"))?;
     resvg::render(
-        &tree,
+        tree,
         tiny_skia::Transform::from_scale(scale, scale),
         &mut map.as_mut(),
     );
@@ -197,21 +223,19 @@ fn render(svg: &str, opt: &usvg::Options, scale: f32) -> Result<tiny_skia::Pixma
 
 /// Renders any SVG to PNG; used for the app icon.
 pub fn svg_to_png(svg: &str, width: u32) -> Result<Vec<u8>> {
-    let opt = options();
-    let size = usvg::Tree::from_str(svg, &opt)?.size();
-    Ok(render(svg, &opt, width as f32 / size.width())?.encode_png()?)
+    let tree = parse(svg)?;
+    Ok(render(&tree, width as f32 / tree.size().width())?.encode_png()?)
 }
 
 /// SVG as RGBA without premultiplied alpha, `px`×`px` in size.
 pub fn svg_rgba(svg: &str, px: u32) -> Result<Vec<u8>> {
-    // No fonts, so that even many small images are ready instantly.
-    let opt = usvg::Options::default();
-    let size = usvg::Tree::from_str(svg, &opt)?.size();
+    let tree = parse(svg)?;
+    let size = tree.size();
     let mut map = tiny_skia::Pixmap::new(px, px)
         .with_context(|| tr!("Bildgröße ungültig", "Invalid image size"))?;
     let scale =
         tiny_skia::Transform::from_scale(px as f32 / size.width(), px as f32 / size.height());
-    resvg::render(&usvg::Tree::from_str(svg, &opt)?, scale, &mut map.as_mut());
+    resvg::render(&tree, scale, &mut map.as_mut());
     Ok(map
         .pixels()
         .iter()
@@ -223,11 +247,10 @@ pub fn svg_rgba(svg: &str, px: u32) -> Result<Vec<u8>> {
 }
 
 pub fn board_png(pos: &Chess, last: Option<&str>, look: Look) -> Result<Vec<u8>> {
-    Ok(render(&board_svg(pos, last, look, None), &options(), 2.0)?.encode_png()?)
+    Ok(render(&parse(&board_svg(pos, last, look, None))?, 2.0)?.encode_png()?)
 }
 
 pub fn game_gif(game: &Game, look: Look) -> Result<Vec<u8>> {
-    let opt = options();
     let name = |c: Color| match (game.player(c), game.elo(c)) {
         ("", _) => "?".to_owned(),
         (n, Some(e)) => format!("{n} ({e})"),
@@ -243,11 +266,8 @@ pub fn game_gif(game: &Game, look: Look) -> Result<Vec<u8>> {
         enc.set_repeat(Repeat::Infinite)?;
         let mut pos = game.start();
         let mut push = |pos: &Chess, last: Option<&str>, ms: u32| -> Result<()> {
-            let map = render(
-                &board_svg(pos, last, look, Some((&top, &bottom))),
-                &opt,
-                1.0,
-            )?;
+            let svg = board_svg(pos, last, look, Some((&top, &bottom)));
+            let map = render(&parse(&svg)?, 1.0)?;
             let img = RgbaImage::from_raw(map.width(), map.height(), map.data().to_vec())
                 .with_context(|| tr!("Bildpuffer ungültig", "Invalid image buffer"))?;
             enc.encode_frame(Frame::from_parts(
