@@ -157,11 +157,11 @@ pub fn data_dir() -> PathBuf {
 
 /// Today's date in PGN format.
 pub fn today_string() -> String {
-    jiff::Zoned::now().strftime("%Y.%m.%d").to_string()
+    jiff::ZonedDateTime::now().strftime("%Y.%m.%d").to_string()
 }
 
 pub fn now_string() -> String {
-    jiff::Zoned::now().strftime("%H:%M:%S").to_string()
+    jiff::ZonedDateTime::now().strftime("%H:%M:%S").to_string()
 }
 
 /// A missing file yields the default. An unreadable file is set aside instead
