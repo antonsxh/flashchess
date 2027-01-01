@@ -1,0 +1,208 @@
+name: Release
+
+# Tag `vX.Y.Z` → prüfen, bauen, testen, veröffentlichen.
+# Von Hand gestartet (auf main) ist es eine Generalprobe: Pakete entstehen als
+# Artefakte, und der Release-Cache wird für den folgenden Tag aufgewärmt.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: version
+        name: Tag, Cargo.toml und CHANGELOG vergleichen
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME passt nicht zu Version $version in Cargo.toml"
+            exit 1
+          fi
+          if ! grep -q "^## $version\b" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md hat keinen Abschnitt für $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  ci:
+    name: CI
+    needs: version
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/ci.yml
+
+  # Läuft neben der CI, nicht danach. Veröffentlicht wird erst, wenn beides grün ist.
+  build:
+    name: Paket (${{ matrix.target }})
+    needs: version
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          # Älteste noch gepflegte Ubuntu-Version: bestimmt die nötige glibc.
+          - { target: linux-x86_64, os: ubuntu-24.04 }
+          - { target: windows-x86_64, os: windows-2025 }
+          - { target: macos-aarch64, os: macos-26 }
+          - { target: macos-x86_64, os: macos-26-intel }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+      NAME: flashchess-v${{ needs.version.outputs.version }}-${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          cache-key: release
+      - name: Bauen
+        run: cargo build --release --workspace --bins --locked
+      - name: Packen
+        run: |
+          ./target/release/xtask package --prebuilt
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get install -qq --no-install-recommends patchelf squashfs-tools
+            ./target/release/xtask linux-packages
+          fi
+          mv "dist/flashchess-${{ matrix.target }}" "dist/$NAME"
+      # Genau das, was Nutzer bekommen, samt beiliegender Engine.
+      - name: Paket starten
+        env:
+          FLASHCHESS_DATA: ${{ runner.temp }}/flashchess
+        run: |
+          case "$RUNNER_OS" in
+            Linux)
+              xvfb-run -a "dist/$NAME/flashchess" --self-test
+              # Auf Runnern fehlt FUSE, deshalb entpackt statt eingehängt.
+              xvfb-run -a "dist/$NAME.AppImage" --appimage-extract-and-run --self-test ;;
+            Windows) "dist/$NAME/flashchess.exe" --self-test ;;
+            macOS)
+              codesign --verify --deep --strict "dist/$NAME/flashchess.app"
+              "dist/$NAME/flashchess.app/Contents/MacOS/flashchess" --self-test ;;
+          esac
+      - name: Archivieren
+        working-directory: dist
+        run: |
+          case "$RUNNER_OS" in
+            Linux) tar --owner=0 --group=0 -czf "$NAME.tar.gz" "$NAME" ;;
+            Windows) 7z a -bso0 "$NAME.zip" "$NAME" ;;
+            # ditto erhält Rechte und Signatur des App-Pakets.
+            macOS) ditto -c -k --keepParent "$NAME/flashchess.app" "$NAME.zip" ;;
+          esac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.NAME }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/*.AppImage
+            dist/*.deb
+            dist/*.rpm
+            dist/*.pkg.tar.zst
+          # Schon gepackt; nochmal komprimieren kostet nur Zeit.
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
+  # .deb, .rpm und Arch-Paket dort installieren, wo sie hingehören: deckt
+  # fehlende Abhängigkeiten auf, die auf dem Build-Runner zufällig da sind.
+  install:
+    name: Installieren (${{ matrix.image }})
+    needs: build
+    strategy:
+      matrix:
+        include:
+          - image: debian:13
+            setup: >-
+              apt-get update -qq && apt-get install -qq --no-install-recommends
+              xvfb xauth ca-certificates mesa-vulkan-drivers /pakete/*.deb
+          - image: fedora:latest
+            setup: >-
+              dnf install -q -y --setopt=install_weak_deps=False
+              xorg-x11-server-Xvfb xorg-x11-xauth mesa-vulkan-drivers /pakete/*.rpm
+          - image: archlinux:latest
+            setup: >-
+              pacman -Syu -q --noconfirm --noprogressbar
+              xorg-server-xvfb xorg-xauth vulkan-swrast &&
+              pacman -U -q --noconfirm --noprogressbar /pakete/*.pkg.tar.zst
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "*-linux-x86_64"
+          path: pakete
+          merge-multiple: true
+      - name: Installieren und starten
+        env:
+          IMAGE: ${{ matrix.image }}
+          SETUP: ${{ matrix.setup }}
+        run: |
+          docker run --rm -v "$PWD/pakete:/pakete:ro" -e FLASHCHESS_DATA=/tmp/daten "$IMAGE" \
+            sh -euc "$SETUP
+              xvfb-run -a flashchess --self-test"
+
+  nix:
+    name: Nix
+    needs: version
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/nix.yml
+
+  publish:
+    name: Veröffentlichen
+    needs: [version, ci, build, install, nix]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: pakete
+          merge-multiple: true
+      - name: Prüfsummen und Text
+        run: |
+          (cd pakete && sha256sum flashchess* > SHA256SUMS && cat SHA256SUMS)
+          awk -v v="$VERSION" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > notes.md
+          sed "s/@TAG@/$GITHUB_REF_NAME/g" .github/release-notes.md >> notes.md
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+      - name: Herkunft bescheinigen
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: pakete/flashchess*
+      - name: Release anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" pakete/* --verify-tag \
+            --title "flashchess $GITHUB_REF_NAME" --notes-file notes.md \
+            ${{ contains(github.ref_name, '-') && '--prerelease' || '' }}

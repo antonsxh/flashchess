@@ -1,0 +1,26 @@
+name: Build vorbereiten
+description: Systembibliotheken und Rust-Cache. Rust selbst kommt aus rust-toolchain.toml.
+
+inputs:
+  cache-key:
+    description: Jobs mit gleichem Schlüssel und Betriebssystem teilen sich den Cache.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Linux-Bibliotheken
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -qq --no-install-recommends \
+          libasound2-dev libfontconfig-dev libfreetype-dev libwayland-dev \
+          libxkbcommon-x11-dev libx11-xcb-dev mesa-vulkan-drivers xvfb
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        shared-key: ${{ inputs.cache-key }}
+        # Nur main schreibt. Branches, PRs und Tags lesen diesen Cache mit,
+        # verdrängen ihn aber nicht aus dem 10-GB-Kontingent.
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+        cache-on-failure: true

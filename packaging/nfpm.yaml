@@ -1,0 +1,43 @@
+# Eine Beschreibung für .deb, .rpm und das Arch-Paket.
+# Aufruf über `cargo xtask linux-packages`, das VERSION setzt
+# und in `dist/` arbeitet.
+name: flashchess
+arch: amd64
+version: ${VERSION}
+release: 1
+section: games
+priority: optional
+maintainer: antonsxh <96841334+antonsxh@users.noreply.github.com>
+homepage: https://github.com/antonsxh/flashchess
+license: GPL-3.0-or-later
+description: |
+  Analyse chess games locally with Stockfish
+  Native desktop app with game review, analysis board, puzzles, bots and
+  statistics. Stockfish 19 is included.
+contents:
+  - src: linux-root/usr
+    dst: /usr
+    type: tree
+# libvulkan und libEGL werden erst zur Laufzeit geladen; eine davon genügt.
+# Der Datei-Dialog kommt vom Desktop-Portal.
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.39)
+      - libasound2t64 | libasound2
+      - libxcb1
+      - libxkbcommon0
+      - libxkbcommon-x11-0
+      - libvulkan1 | libegl1
+    recommends: [mesa-vulkan-drivers, libwayland-client0, xdg-desktop-portal]
+  rpm:
+    depends: [alsa-lib, libxcb, libxkbcommon, libxkbcommon-x11, vulkan-loader]
+    recommends: [mesa-vulkan-drivers, libwayland-client, xdg-desktop-portal]
+  archlinux:
+    depends: [alsa-lib, glibc, libxcb, libxkbcommon, libxkbcommon-x11, vulkan-icd-loader, wayland]
+deb:
+  compression: zstd
+rpm:
+  compression: zstd
+archlinux:
+  packager: antonsxh <96841334+antonsxh@users.noreply.github.com>

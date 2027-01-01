@@ -1,0 +1,39 @@
+name: Nix
+
+# Ein Nix-Build fängt immer bei null an. Er läuft deshalb nur, wenn sich am
+# Paket oder an den Abhängigkeiten etwas ändert, und vor jedem Release.
+on:
+  push:
+    branches: [main]
+    paths: &nix [flake.nix, flake.lock, "nix/**", Cargo.lock, "**/Cargo.toml", .github/workflows/nix.yml]
+  pull_request:
+    paths: *nix
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Flake bauen
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - run: nix build --print-build-logs
+      - name: Paket starten
+        env:
+          FLASHCHESS_DATA: ${{ runner.temp }}/flashchess
+        run: |
+          # Programme aus Nix brauchen auch den Grafiktreiber aus Nix.
+          mesa=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#mesa)
+          xvfb=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#xvfb-run)
+          VK_DRIVER_FILES=$(echo "$mesa"/share/vulkan/icd.d/lvp_icd.*.json) \
+            "$xvfb/bin/xvfb-run" -a ./result/bin/flashchess --self-test

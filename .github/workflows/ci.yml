@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: &docs ["**.md", "docs/**"]
+  pull_request:
+    paths-ignore: *docs
+  # Die Release-Pipeline prüft damit genau den getaggten Stand.
+  workflow_call:
+
+permissions:
+  contents: read
+
+# Neue Commits brechen überholte Läufe ab; auf main läuft jeder zu Ende,
+# damit der Cache geschrieben wird.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint:
+    name: Format und Clippy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Vor dem Setup: Formatfehler fallen so nach Sekunden auf.
+      - run: cargo fmt --all --check
+      - uses: ./.github/actions/setup
+        with:
+          cache-key: lint
+      - run: cargo clippy --workspace --all-targets --profile ci --locked -- -D warnings
+
+  test:
+    name: Test (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, os: ubuntu-24.04 }
+          - { name: Windows, os: windows-2025 }
+          - { name: macOS, os: macos-26 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          cache-key: test
+      # Ein Aufruf für Programme und Tests: Abhängigkeiten bauen nur einmal.
+      - name: Bauen
+        run: cargo build --workspace --all-targets --profile ci --locked
+      # Bewusst ohne Cache: der Download dauert nur Sekunden.
+      - name: Stockfish laden
+        run: echo "FLASHCHESS_STOCKFISH=$(./target/ci/xtask engine)" >> "$GITHUB_ENV"
+      - name: Tests
+        run: cargo test --workspace --profile ci --locked
+      - name: App starten
+        env:
+          FLASHCHESS_DATA: ${{ runner.temp }}/flashchess
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} ./target/ci/flashchess --self-test

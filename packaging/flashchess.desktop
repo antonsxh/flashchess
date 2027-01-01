@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=flashchess
+GenericName=Chess analysis
+GenericName[de]=Schachanalyse
+Comment=Analyse chess games locally with Stockfish
+Comment[de]=Schachpartien lokal mit Stockfish analysieren
+Exec=flashchess %F
+Icon=flashchess
+Categories=Game;BoardGame;
+MimeType=application/vnd.chess-pgn;application/x-chess-pgn;
+Keywords=chess;schach;pgn;stockfish;
+StartupWMClass=flashchess
