@@ -3,9 +3,10 @@ name: CI
 on:
   push:
     branches: [main]
-    paths-ignore: &docs ["**.md", "docs/**"]
+    paths-ignore: ["**.md", "docs/**"]
+  # Ohne Pfadfilter: „CI bestanden“ ist Pflicht für main und muss deshalb bei
+  # jedem PR laufen. Reine Doku-Änderungen überspringen nur die Builds.
   pull_request:
-    paths-ignore: *docs
   # Die Release-Pipeline prüft damit genau den getaggten Stand.
   workflow_call:
 
@@ -22,8 +23,32 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  changes:
+    name: Änderungen
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Bei PRs ist HEAD der Merge-Commit, HEAD^1 der Stand von main.
+          fetch-depth: 2
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          code=true
+          if [ "$EVENT" = pull_request ] && ! git diff --name-only HEAD^1 | grep -qvE '\.md$|^docs/'; then
+            code=false
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
   lint:
     name: Format und Clippy
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -39,6 +64,8 @@ jobs:
 
   test:
     name: Test (${{ matrix.name }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -70,3 +97,16 @@ jobs:
         env:
           FLASHCHESS_DATA: ${{ runner.temp }}/flashchess
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} ./target/ci/flashchess --self-test
+
+  # Ein fester Name für die Schutzregel, unabhängig von der Matrix.
+  passed:
+    name: CI bestanden
+    needs: [changes, lint, test]
+    if: always()
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Ergebnisse prüfen
+        env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: test "$FAILED" = false

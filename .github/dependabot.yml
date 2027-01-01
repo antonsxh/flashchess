@@ -10,3 +10,4 @@ updates:
     schedule: { interval: monthly }
     groups:
       rust: { patterns: ["*"], update-types: [minor, patch] }
+      rust-major: { patterns: ["*"], update-types: [major] }
