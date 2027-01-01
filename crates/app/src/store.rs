@@ -1,7 +1,7 @@
 //! Shared state: settings, games, training, engine, jobs.
 
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     path::PathBuf,
     sync::{
         Arc,
@@ -17,6 +17,7 @@ use flashchess_core::{
     import,
     lang::Lang,
     library::Library,
+    openings::book,
     puzzles::Training,
     review::{Review, ReviewConfig, review_game},
     settings::{Settings, data_dir, load_json, save_json},
@@ -76,6 +77,8 @@ pub struct Store {
     pub importing: bool,
     /// Game whose deletion still has to be confirmed.
     pub confirm_delete: Option<String>,
+    /// Opening names by game, reviewed or not; empty if it has none.
+    openings: HashMap<String, &'static str>,
     dir: PathBuf,
     sounds: Sounds,
 }
@@ -104,9 +107,11 @@ pub fn init(cx: &mut App) {
         toast_serial: 0,
         importing: false,
         confirm_delete: None,
+        openings: HashMap::new(),
         dir,
         sounds: Sounds::new(),
     });
+    store.update(cx, |s, cx| s.name_openings(cx));
     cx.set_global(Shared(store));
 }
 
@@ -206,9 +211,70 @@ impl Store {
         cx.notify();
     }
 
+    pub fn opening(&self, game: &Game) -> Option<&'static str> {
+        self.openings
+            .get(&game.id)
+            .copied()
+            .filter(|name| !name.is_empty())
+    }
+
+    /// Looks up the opening of every game that is new since the last call.
+    /// Replaying them takes a moment, so it happens in the background.
+    fn name_openings(&mut self, cx: &mut Context<Self>) {
+        let games: Vec<Arc<Game>> = self
+            .library
+            .games()
+            .iter()
+            .filter(|g| !self.openings.contains_key(&g.id))
+            .cloned()
+            .collect();
+        if games.is_empty() {
+            return;
+        }
+        let task = cx.background_executor().spawn(async move {
+            let name = |g: &Game| book().name_game(&g.positions()).map_or("", |o| o.name);
+            games
+                .iter()
+                .map(|g| (g.id.clone(), name(g)))
+                .collect::<Vec<_>>()
+        });
+        cx.spawn(async move |this, cx| {
+            let names = task.await;
+            let _ = this.update(cx, |s, cx| {
+                s.openings.extend(names);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Accounts whose games can be refreshed with one click.
+    pub fn accounts(&self) -> Vec<(Source, String)> {
+        [
+            (Source::ChessCom, &self.settings.chesscom_user),
+            (Source::Lichess, &self.settings.lichess_user),
+        ]
+        .into_iter()
+        .filter(|(_, user)| !user.trim().is_empty())
+        .map(|(source, user)| (source, user.clone()))
+        .collect()
+    }
+
+    /// Opens a game and reviews it if that has not happened yet.
+    pub fn open_and_review(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(g) = self.library.get(id).cloned() else {
+            return;
+        };
+        cx.emit(StoreEvent::OpenGame(g.clone()));
+        if g.review.is_none() {
+            self.review([g.id.clone()], cx);
+        }
+    }
+
     pub fn save_game(&mut self, game: Game, cx: &mut Context<Self>) {
         let r = self.library.update(game);
         self.report(r, cx);
+        self.name_openings(cx);
         cx.notify();
     }
 
@@ -234,12 +300,9 @@ impl Store {
     /// Leaves the introduction, either into the review of a game or to the home page.
     pub fn finish_onboarding(&mut self, game: Option<&str>, cx: &mut Context<Self>) {
         self.change(cx, |s| s.onboarded = true);
-        let Some(g) = game.and_then(|id| self.library.get(id).cloned()) else {
-            return cx.emit(StoreEvent::Navigate(Page::Home));
-        };
-        cx.emit(StoreEvent::OpenGame(g.clone()));
-        if g.review.is_none() {
-            self.review([g.id.clone()], cx);
+        match game {
+            Some(id) => self.open_and_review(id, cx),
+            None => cx.emit(StoreEvent::Navigate(Page::Home)),
         }
     }
 
@@ -269,6 +332,14 @@ impl Store {
         let Some(added) = self.report(r, cx) else {
             return;
         };
+        self.name_openings(cx);
+        if added == 0 && skipped == 0 && self.settings.onboarded && single.is_none() {
+            let t = l.t(
+                "Keine neuen Partien – alles aktuell",
+                "No new games – all up to date",
+            );
+            return self.notify_user(t, false, cx);
+        }
         if let Some(g) = single.and_then(|id| self.library.get(&id).cloned()) {
             cx.emit(StoreEvent::OpenGame(g));
             return;
