@@ -1,10 +1,10 @@
-//! Gemeinsame HTTP-Einstellungen für die wenigen Netzwerkzugriffe der App.
+//! Shared HTTP settings for the app's few network requests.
 
 use std::time::Duration;
 
 use ureq::Agent;
 
-/// Zeitlimit für den ganzen Abruf, `None` für große Downloads.
+/// Time limit for the whole request, `None` for large downloads.
 pub fn agent(timeout: Option<Duration>) -> Agent {
     Agent::config_builder()
         .timeout_global(timeout)

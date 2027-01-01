@@ -1,7 +1,7 @@
-//! flashchess – Schachpartien lokal verstehen.
+//! flashchess: understand your chess games, locally.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-/// Tastenkürzel mit der üblichen Zusatztaste: ⌘ auf macOS, sonst Strg.
+/// Shortcut with the usual modifier: ⌘ on macOS, Ctrl elsewhere.
 macro_rules! secondary {
     ($key:literal) => {
         if cfg!(target_os = "macos") {
@@ -67,7 +67,7 @@ struct Shell {
     settings: Entity<SettingsView>,
 }
 
-/// Auf schmalen Fenstern bleiben nur die Symbole.
+/// Narrow windows only keep the icons.
 pub fn sidebar_width(window: &Window) -> f32 {
     if window.viewport_size().width < px(1180.) {
         68.
@@ -229,7 +229,7 @@ impl Shell {
             .children(job)
     }
 
-    /// Eigene Titelleiste, falls der Desktop keine zeichnet (etwa GNOME/Wayland).
+    /// Own title bar in case the desktop draws none (e.g. GNOME/Wayland).
     fn titlebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = pal(cx);
         let l = lang(cx);
@@ -381,7 +381,7 @@ impl Render for Shell {
 }
 
 fn main() {
-    // Mehr Details mit RUST_LOG=info.
+    // More detail with RUST_LOG=info.
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     let self_test = std::env::args().nth(1).as_deref() == Some("--self-test");
     if self_test {
@@ -393,7 +393,7 @@ fn main() {
     app.run(move |cx: &mut App| {
         let fonts = [FONT_REGULAR, FONT_MEDIUM, FONT_SEMIBOLD, FONT_BOLD].map(Cow::Borrowed);
         if let Err(e) = cx.text_system().add_fonts(fonts.into()) {
-            log::error!("Schriften konnten nicht geladen werden: {e:#}");
+            log::error!("Could not load the fonts: {e:#}");
         }
         input::bind_keys(cx);
         game_view::bind_keys(cx);
@@ -416,7 +416,7 @@ fn main() {
                 ..Default::default()
             },
             move |window, cx| {
-                // PGN-Dateien als Argument: „Öffnen mit flashchess“.
+                // PGN files as arguments: "Open with flashchess".
                 let files: Vec<_> = std::env::args_os().skip(1).map(Into::into).collect();
                 let shell = cx.new(|cx| Shell::new(window, cx));
                 if self_test {

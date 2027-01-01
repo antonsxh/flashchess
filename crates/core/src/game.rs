@@ -1,4 +1,4 @@
-//! Partien: Datenmodell, PGN lesen und schreiben, FEN.
+//! Games: data model, reading and writing PGN, FEN.
 
 use std::{io::Cursor, ops::ControlFlow};
 
@@ -11,13 +11,14 @@ use shakmaty::{
 };
 
 use crate::review::Review;
+use crate::tr;
 
-/// Ein gespielter Halbzug.
+/// One played ply.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Ply {
     pub uci: String,
     pub san: String,
-    /// Restbedenkzeit in Sekunden nach dem Zug, falls im PGN vorhanden.
+    /// Seconds left on the clock after the move, if the PGN has them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clock: Option<f32>,
 }
@@ -39,17 +40,17 @@ pub struct Game {
     pub black: String,
     pub white_elo: Option<u32>,
     pub black_elo: Option<u32>,
-    /// `1-0`, `0-1`, `1/2-1/2` oder `*`
+    /// `1-0`, `0-1`, `1/2-1/2` or `*`
     pub result: String,
-    /// `JJJJ.MM.TT` wie im PGN.
+    /// `YYYY.MM.DD` as in PGN.
     pub date: String,
-    /// `HH:MM:SS`, nur zum Sortieren innerhalb eines Tages.
+    /// `HH:MM:SS`, only used to sort within a day.
     #[serde(default)]
     pub time: String,
     pub event: String,
     pub time_control: String,
     pub url: String,
-    /// Nur gesetzt, wenn die Partie nicht aus der Grundstellung startet.
+    /// Only set if the game does not start from the initial position.
     pub start_fen: Option<String>,
     pub plies: Vec<Ply>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -74,7 +75,7 @@ impl Game {
             .unwrap_or_default()
     }
 
-    /// Alle Stellungen, Index 0 ist die Ausgangsstellung.
+    /// All positions; index 0 is the starting position.
     pub fn positions(&self) -> Vec<Chess> {
         let mut pos = self.start();
         let mut out = vec![pos.clone()];
@@ -96,7 +97,7 @@ impl Game {
         color.fold_wb(self.white_elo, self.black_elo)
     }
 
-    /// Farbe des Spielers mit diesem Namen (Groß-/Kleinschreibung egal).
+    /// Colour of the player with this name (case-insensitive).
     pub fn color_of(&self, name: &str) -> Option<Color> {
         let name = name.trim();
         if name.is_empty() {
@@ -118,7 +119,7 @@ impl Game {
         }
     }
 
-    /// Einteilung wie bei Lichess: Grundzeit + 40 × Inkrement.
+    /// Same categories as Lichess: base time + 40 × increment.
     pub fn speed(&self) -> Speed {
         if self.time_control.contains('/') {
             return Speed::Daily;
@@ -139,7 +140,7 @@ impl Game {
         }
     }
 
-    /// Stabile ID aus Spielern, Datum und Zügen; erkennt doppelte Importe.
+    /// Stable ID from players, date and moves; detects duplicate imports.
     pub fn compute_id(&self) -> String {
         use sha2::{Digest, Sha256};
         let mut h = Sha256::new();
@@ -157,7 +158,7 @@ impl Game {
             .collect()
     }
 
-    /// PGN; mit `annotate` samt Bewertungen und Symbolen aus dem Review.
+    /// PGN; with `annotate` including evaluations and symbols from the review.
     pub fn to_pgn(&self, annotate: bool) -> String {
         let mut out = String::new();
         let mut tag = |k: &str, v: &str| {
@@ -247,12 +248,20 @@ impl Game {
 }
 
 pub fn parse_fen(fen: &str) -> Result<Chess> {
-    let fen: Fen = fen.trim().parse().context("FEN ist ungültig")?;
+    let fen: Fen = fen
+        .trim()
+        .parse()
+        .with_context(|| tr!("FEN ist ungültig", "The FEN is invalid"))?;
     fen.into_position::<Chess>(CastlingMode::Standard)
         .or_else(|e| e.ignore_invalid_castling_rights())
         .or_else(|e| e.ignore_invalid_ep_square())
         .or_else(|e| e.ignore_too_much_material())
-        .map_err(|e| anyhow!("Stellung ist nicht erlaubt: {e}"))
+        .map_err(|e| {
+            anyhow!(tr!(
+                "Stellung ist nicht erlaubt: {e}",
+                "Illegal position: {e}"
+            ))
+        })
 }
 
 pub fn fen_of(pos: &Chess) -> String {
@@ -271,7 +280,7 @@ pub fn san_of(pos: &Chess, m: Move) -> String {
     SanPlus::from_move(pos.clone(), m).to_string()
 }
 
-/// Wandelt eine UCI-Variante in SAN um; bricht beim ersten illegalen Zug ab.
+/// Converts a UCI line to SAN; stops at the first illegal move.
 pub fn line_to_san(pos: &Chess, ucis: &[String], max: usize) -> Vec<String> {
     let mut pos = pos.clone();
     let mut out = Vec::new();
@@ -282,7 +291,7 @@ pub fn line_to_san(pos: &Chess, ucis: &[String], max: usize) -> Vec<String> {
     out
 }
 
-/// `12. Sf3`-artige Nummerierung für eine Variante ab `pos`.
+/// Numbers a line starting at `pos`, like `12. Nf3`.
 pub fn numbered_line(pos: &Chess, sans: &[String]) -> String {
     let mut n = pos.fullmoves().get();
     let mut turn = pos.turn();
@@ -379,7 +388,10 @@ impl Visitor for Collector {
                 "" | "standard" | "chess" | "from position"
             )
         {
-            return ControlFlow::Break(Err(anyhow!("Variante „{v}“ wird nicht unterstützt")));
+            return ControlFlow::Break(Err(anyhow!(tr!(
+                "Variante „{v}“ wird nicht unterstützt",
+                "The variant “{v}” is not supported"
+            ))));
         }
         let pos = match &game.start_fen {
             Some(f) => match parse_fen(f) {
@@ -412,7 +424,10 @@ impl Visitor for Collector {
                     clock: None,
                 });
             }
-            Err(e) => b.error = Some(format!("Zug {} „{san}“: {e}", b.game.plies.len() / 2 + 1)),
+            Err(e) => {
+                let n = b.game.plies.len() / 2 + 1;
+                b.error = Some(tr!("Zug {n} „{san}“: {e}", "Move {n} “{san}”: {e}"));
+            }
         }
         ControlFlow::Continue(())
     }
@@ -439,14 +454,14 @@ impl Visitor for Collector {
             bail!(e);
         }
         if b.game.plies.is_empty() && b.game.start_fen.is_none() {
-            bail!("Partie enthält keine Züge");
+            bail!(tr!("Partie enthält keine Züge", "The game has no moves"));
         }
         b.game.id = b.game.compute_id();
         Ok(b.game)
     }
 }
 
-/// `[%clk 0:09:58.7]` → Sekunden
+/// `[%clk 0:09:58.7]` → seconds
 fn parse_clock(comment: &str) -> Option<f32> {
     let rest = comment.split("[%clk").nth(1)?;
     let value = rest.split(']').next()?.trim();
@@ -455,7 +470,7 @@ fn parse_clock(comment: &str) -> Option<f32> {
         .try_fold(0.0, |acc, p| Some(acc * 60.0 + p.parse::<f32>().ok()?))
 }
 
-/// Ergebnis eines (Sammel-)Imports. Kaputte Partien verhindern die guten nicht.
+/// Result of a (bulk) import. Broken games do not hold back the good ones.
 #[derive(Default)]
 pub struct ParsedPgn {
     pub games: Vec<Game>,
@@ -481,7 +496,7 @@ pub fn parse_pgn(text: &str) -> ParsedPgn {
     out
 }
 
-/// Baut eine Partie aus UCI-Zügen, etwa nach einem Spiel gegen einen Bot.
+/// Builds a game from UCI moves, for example after playing a bot.
 pub fn game_from_ucis(start: &Chess, ucis: &[String]) -> Result<Game> {
     let mut pos = start.clone();
     let mut game = Game {

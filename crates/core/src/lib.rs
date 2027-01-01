@@ -1,7 +1,7 @@
-//! flashchess-core: alles, was flashchess ohne Oberfläche kann.
+//! flashchess-core: everything flashchess can do without a user interface.
 //!
-//! Partien (PGN/FEN), Stockfish über UCI, Partie-Review, Coach, Eröffnungen,
-//! Aufgaben, Bibliothek und Export. Kein GPUI, damit alles testbar bleibt.
+//! Games (PGN/FEN), Stockfish over UCI, game review, coach, openings,
+//! puzzles, library and export. No GPUI, so that everything stays testable.
 
 pub mod coach;
 pub mod engine;

@@ -1,14 +1,14 @@
-//! Lokale Partiensammlung: eine JSON-Datei je Partie.
+//! Local game collection: one JSON file per game.
 
 use std::{collections::HashMap, fs, path::PathBuf, sync::Arc};
 
 use anyhow::{Context, Result};
 
-use crate::{game::Game, settings::save_json};
+use crate::{game::Game, settings::save_json, tr};
 
 pub struct Library {
     dir: PathBuf,
-    /// Neueste zuerst.
+    /// Newest first.
     games: Vec<Arc<Game>>,
     index: HashMap<String, usize>,
 }
@@ -51,8 +51,8 @@ impl Library {
         self.index.get(id).map(|&i| &self.games[i])
     }
 
-    /// Fügt neue Partien hinzu; vorhandene behalten ihr Review. Liefert die
-    /// Anzahl der neuen.
+    /// Adds new games; existing ones keep their review. Returns the
+    /// number of new games.
     pub fn add(&mut self, games: Vec<Game>) -> Result<usize> {
         let mut added = 0;
         for g in games {
@@ -82,7 +82,12 @@ impl Library {
 
     pub fn remove(&mut self, id: &str) -> Result<()> {
         if let Some(&i) = self.index.get(id) {
-            fs::remove_file(self.path(id)).context("Partie konnte nicht gelöscht werden")?;
+            fs::remove_file(self.path(id)).with_context(|| {
+                tr!(
+                    "Partie konnte nicht gelöscht werden",
+                    "The game could not be deleted"
+                )
+            })?;
             self.games.remove(i);
             self.reindex();
         }
@@ -98,7 +103,7 @@ fn newest_first(a: &Arc<Game>, b: &Arc<Game>) -> std::cmp::Ordering {
     (&b.date, &b.time, &a.id).cmp(&(&a.date, &a.time, &b.id))
 }
 
-/// IDs werden zu Dateinamen, deshalb nur Hexziffern.
+/// IDs become file names, hence hex digits only.
 fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_hexdigit())
 }

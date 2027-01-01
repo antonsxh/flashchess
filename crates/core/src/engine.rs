@@ -1,4 +1,4 @@
-//! Stockfish als Kindprozess, gesteuert über das UCI-Protokoll.
+//! Stockfish as a child process, driven over the UCI protocol.
 
 use std::{
     io::{BufRead, BufReader, Write},
@@ -17,20 +17,21 @@ use serde::{Deserialize, Serialize};
 use shakmaty::{Chess, Color, Position};
 
 use crate::game::{fen_of, parse_fen};
+use crate::tr;
 
-/// Bewertung, immer aus Sicht von Weiß.
+/// Evaluation, always from White's point of view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Score {
     Cp(i32),
-    /// Positiv: Weiß setzt in n Zügen matt. Negativ: Schwarz.
-    /// Steht das Matt schon auf dem Brett, gilt ±0 – siehe [`Score::Mated`].
+    /// Positive: White mates in n moves. Negative: Black does.
+    /// With mate already on the board this would be ±0, see [`Score::Mated`].
     Mate(i32),
-    /// Matt auf dem Brett, `true` = Weiß hat gewonnen.
+    /// Mate on the board, `true` = White has won.
     Mated(bool),
 }
 
 impl Score {
-    /// Bewertung in Bauerneinheiten ×100, Matt als ±10000.
+    /// Evaluation in centipawns, mate as ±10000.
     pub fn cp(self) -> i32 {
         match self {
             Score::Cp(c) => c,
@@ -39,7 +40,7 @@ impl Score {
         }
     }
 
-    /// Gewinnwahrscheinlichkeit für Weiß in Prozent (Lichess-Modell).
+    /// White's winning chances in percent (Lichess model).
     pub fn win_percent(self) -> f64 {
         match self {
             Score::Cp(c) => {
@@ -60,7 +61,7 @@ impl Score {
         color.fold_wb(self.win_percent(), 100.0 - self.win_percent())
     }
 
-    /// Anzeige: `+1.3`, `0.0`, `M4`, `-M2`, `#`
+    /// Display: `+1.3`, `0.0`, `M4`, `-M2`, `#`
     pub fn label(self) -> String {
         match self {
             Score::Cp(c) => {
@@ -95,7 +96,7 @@ pub struct PvLine {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Analysis {
-    /// Sortiert, beste Variante zuerst.
+    /// Sorted, best line first.
     pub lines: Vec<PvLine>,
     pub depth: u32,
     pub nodes: u64,
@@ -105,15 +106,15 @@ pub struct Analysis {
 #[derive(Clone, Copy, Debug)]
 pub enum Limit {
     Depth(u32),
-    /// Tiefe oder Zeit, was zuerst erreicht ist.
+    /// Depth or time, whichever is reached first.
     DepthOrTime(u32, Duration),
 }
 
-/// Spielstärke der Engine im Spiel gegen Bots.
+/// Strength of the engine when playing as a bot.
 #[derive(Clone, Copy, Debug)]
 pub enum Strength {
     Full,
-    /// Stockfishs eigene Drosselung, gültig für 1320–3190.
+    /// Stockfish's own limiter, valid for 1320–3190.
     Elo(u32),
 }
 
@@ -138,11 +139,21 @@ impl Engine {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
-        let mut child = cmd
-            .spawn()
-            .with_context(|| format!("Engine {} startet nicht", path.display()))?;
-        let stdin = child.stdin.take().context("stdin der Engine fehlt")?;
-        let stdout = child.stdout.take().context("stdout der Engine fehlt")?;
+        let mut child = cmd.spawn().with_context(|| {
+            let path = path.display();
+            tr!(
+                "Engine {path} startet nicht",
+                "The engine {path} does not start"
+            )
+        })?;
+        let stdin = child
+            .stdin
+            .take()
+            .with_context(|| tr!("stdin der Engine fehlt", "The engine has no stdin"))?;
+        let stdout = child
+            .stdout
+            .take()
+            .with_context(|| tr!("stdout der Engine fehlt", "The engine has no stdout"))?;
         let (tx, lines) = mpsc::channel();
         thread::Builder::new()
             .name("uci-reader".into())
@@ -177,8 +188,18 @@ impl Engine {
     }
 
     fn send(&mut self, cmd: &str) -> Result<()> {
-        writeln!(self.stdin, "{cmd}").context("Engine antwortet nicht mehr")?;
-        self.stdin.flush().context("Engine antwortet nicht mehr")
+        writeln!(self.stdin, "{cmd}").with_context(|| {
+            tr!(
+                "Engine antwortet nicht mehr",
+                "The engine stopped responding"
+            )
+        })?;
+        self.stdin.flush().with_context(|| {
+            tr!(
+                "Engine antwortet nicht mehr",
+                "The engine stopped responding"
+            )
+        })
     }
 
     fn recv_until(&self, deadline: Instant) -> Result<String> {
@@ -188,9 +209,14 @@ impl Engine {
         {
             Ok(l) => Ok(l),
             Err(RecvTimeoutError::Timeout) => {
-                bail!("Zeitüberschreitung beim Warten auf die Engine")
+                bail!(tr!(
+                    "Zeitüberschreitung beim Warten auf die Engine",
+                    "Timed out waiting for the engine"
+                ))
             }
-            Err(RecvTimeoutError::Disconnected) => bail!("Engine wurde beendet"),
+            Err(RecvTimeoutError::Disconnected) => {
+                bail!(tr!("Engine wurde beendet", "The engine has exited"))
+            }
         }
     }
 
@@ -231,7 +257,7 @@ impl Engine {
         }
     }
 
-    /// Rechnet blockierend. Liefert Bewertung und den gespielten `bestmove`.
+    /// Blocks while searching. Returns the evaluation and the `bestmove` played.
     pub fn analyse(
         &mut self,
         pos: &Chess,
@@ -256,7 +282,9 @@ impl Engine {
                     acc.feed(&line);
                 }
                 Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => bail!("Engine wurde beendet"),
+                Err(RecvTimeoutError::Disconnected) => {
+                    bail!(tr!("Engine wurde beendet", "The engine has exited"))
+                }
             }
             if !stopping && cancel.load(Ordering::Relaxed) {
                 self.send("stop")?;
@@ -281,7 +309,7 @@ impl Drop for Engine {
     }
 }
 
-/// Sammelt `info`-Zeilen zu einer [`Analysis`].
+/// Collects `info` lines into an [`Analysis`].
 struct Accumulator {
     turn: Color,
     current: Analysis,
@@ -295,7 +323,7 @@ impl Accumulator {
         }
     }
 
-    /// `true`, wenn sich eine Variante geändert hat.
+    /// `true` if a line has changed.
     fn feed(&mut self, line: &str) -> bool {
         let Some(info) = parse_info(line, self.turn) else {
             return false;
@@ -349,7 +377,7 @@ fn parse_info(line: &str, turn: Color) -> Option<Info> {
             "score" => {
                 score = match (words.next()?, words.next()?.parse::<i32>().ok()?) {
                     ("cp", v) => Some(Score::Cp(v * sign)),
-                    // „mate 0“ heißt: wer am Zug ist, ist bereits matt.
+                    // "mate 0" means the side to move is already mated.
                     ("mate", 0) => Some(Score::Mated(turn.is_black())),
                     ("mate", v) => Some(Score::Mate(v * sign)),
                     _ => None,
@@ -370,11 +398,11 @@ fn parse_info(line: &str, turn: Color) -> Option<Info> {
     Some(info)
 }
 
-// ---------------------------------------------------------------- Live-Engine
+// ---------------------------------------------------------------- Live engine
 
 #[derive(Clone, Debug)]
 pub struct LiveRequest {
-    /// Kommt in jedem Update zurück; veraltete Antworten lassen sich so verwerfen.
+    /// Echoed in every update, so stale answers can be discarded.
     pub tag: u64,
     pub fen: String,
     pub multipv: u32,
@@ -395,13 +423,13 @@ enum LiveCmd {
     Stop,
 }
 
-/// Dauerhaft laufende Engine für das Analysebrett.
+/// Long-running engine for the analysis board.
 pub struct LiveEngine {
     tx: Sender<LiveCmd>,
 }
 
 impl LiveEngine {
-    /// `on_update` läuft im Engine-Thread.
+    /// `on_update` runs on the engine thread.
     pub fn start(path: PathBuf, on_update: impl Fn(LiveUpdate) + Send + 'static) -> LiveEngine {
         let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
@@ -412,7 +440,7 @@ impl LiveEngine {
         LiveEngine { tx }
     }
 
-    /// `false`, wenn der Engine-Thread nicht mehr lebt.
+    /// `false` if the engine thread is gone.
     pub fn search(&self, req: LiveRequest) -> bool {
         self.tx.send(LiveCmd::Search(req)).is_ok()
     }
@@ -457,7 +485,9 @@ fn live_loop(path: &Path, rx: &Receiver<LiveCmd>, on_update: &impl Fn(LiveUpdate
                 Ok(line) if line.starts_with("bestmove") => break,
                 Ok(line) => dirty |= acc.feed(&line),
                 Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => bail!("Engine wurde beendet"),
+                Err(RecvTimeoutError::Disconnected) => {
+                    bail!(tr!("Engine wurde beendet", "The engine has exited"))
+                }
             }
             loop {
                 match rx.try_recv() {

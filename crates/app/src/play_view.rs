@@ -1,4 +1,4 @@
-//! Spielen gegen Bots.
+//! Playing against bots.
 
 use std::{
     sync::{Arc, Mutex, atomic::AtomicBool},
@@ -29,10 +29,10 @@ struct Match {
     sans: Vec<String>,
     positions: Vec<Chess>,
     thinking: bool,
-    /// Ergebnis, sobald die Partie vorbei ist.
+    /// Result, once the game is over.
     result: Option<&'static str>,
     saved: Option<String>,
-    /// Entwertet Antworten, die zu einer zurückgenommenen Stellung gehören.
+    /// Invalidates answers that belong to a position that was taken back.
     serial: u64,
 }
 
@@ -118,7 +118,7 @@ impl PlayView {
         pos.play_unchecked(m);
         g.ucis.push(uci.to_owned());
         g.sans.push(san.clone());
-        // Dreifache Wiederholung und 50-Züge-Regel beenden die Partie ebenfalls.
+        // Threefold repetition and the 50-move rule end the game as well.
         let seen = g
             .positions
             .iter()
@@ -158,7 +158,7 @@ impl PlayView {
         let (elo, serial) = (g.bot.elo, g.serial);
         let engine = self.engine.clone();
         let task = cx.background_executor().spawn(async move {
-            // Wer die Eröffnungen kennt, spielt sie auch.
+            // Whoever knows the openings also plays them.
             let moves = book().moves(&pos);
             let knows = (f64::from(elo) / 2200.).min(0.95);
             if pos.fullmoves().get() <= 6 && !moves.is_empty() && random_unit() < knows {
@@ -178,7 +178,7 @@ impl PlayView {
                 Some(e) => e,
                 None => Engine::spawn(&path, 1, 32)?,
             };
-            // Bei einem Fehler wird die Engine verworfen und später neu gestartet.
+            // On an error the engine is dropped and restarted later.
             let m = choose_move(&mut e, &pos, elo, &AtomicBool::new(false))?;
             *slot = Some(e);
             anyhow::Ok(m)
@@ -210,7 +210,7 @@ impl PlayView {
         if g.result.is_some() {
             return;
         }
-        // Zurück bis zum letzten eigenen Zug.
+        // Back to the user's last move.
         let mine = |n: usize| (n % 2 == 0) == g.me.is_white();
         let mut n = g.ucis.len();
         while n > 0 {

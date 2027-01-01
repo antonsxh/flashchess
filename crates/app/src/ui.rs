@@ -1,4 +1,4 @@
-//! Wiederverwendbare Bausteine der Oberfläche.
+//! Reusable building blocks of the user interface.
 
 use flashchess_core::review::Class;
 use gpui::{
@@ -230,7 +230,7 @@ pub fn col() -> Div {
     div().flex().flex_col().gap(px(10.))
 }
 
-/// Kennzahl mit Beschriftung.
+/// A figure with its label.
 pub fn stat(value: impl Into<SharedString>, label: impl Into<SharedString>, cx: &App) -> Div {
     div()
         .flex()
@@ -246,7 +246,7 @@ pub fn stat(value: impl Into<SharedString>, label: impl Into<SharedString>, cx: 
         .child(muted(label, cx))
 }
 
-/// Scrollbare Seite mit begrenzter Inhaltsbreite.
+/// Scrollable page with limited content width.
 pub fn page(id: &'static str, content: Div) -> Stateful<Div> {
     div().id(id).size_full().overflow_y_scroll().child(
         div().w_full().flex().justify_center().child(

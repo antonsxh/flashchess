@@ -1,18 +1,18 @@
 
 ## Installation
 
-| System | Datei | Installieren |
+| System | File | Install |
 | --- | --- | --- |
-| Debian 13, Ubuntu 24.04 und neuer | `.deb` | `sudo apt install ./flashchess_*.deb` |
+| Debian 13, Ubuntu 24.04 and later | `.deb` | `sudo apt install ./flashchess_*.deb` |
 | Fedora | `.rpm` | `sudo dnf install ./flashchess-*.rpm` |
 | Arch Linux | `.pkg.tar.zst` | `sudo pacman -U flashchess-*.pkg.tar.zst` |
 | NixOS, Nix | Flake | `nix run github:antonsxh/flashchess/@TAG@` |
-| anderes Linux (ab glibc 2.39) | `.AppImage` oder `.tar.gz` | ausführbar machen und starten, bzw. entpacken und `./install.sh` |
-| Windows 10/11 | `windows-x86_64.zip` | entpacken, `flashchess.exe` starten |
-| macOS, Apple-Chip | `macos-aarch64.zip` | entpacken, `flashchess.app` in „Programme“ ziehen |
-| macOS, Intel | `macos-x86_64.zip` | wie oben |
+| Other Linux (glibc 2.39 or later) | `.AppImage` or `.tar.gz` | make it executable and start it, or unpack and run `./install.sh` |
+| Windows 10/11 | `windows-x86_64.zip` | unpack, start `flashchess.exe` |
+| macOS, Apple silicon | `macos-aarch64.zip` | unpack, drag `flashchess.app` to Applications |
+| macOS, Intel | `macos-x86_64.zip` | same as above |
 
-Stockfish 19 liegt allen Paketen bei. Windows und macOS warnen beim ersten Start, weil die Programme nicht mit einem gekauften Zertifikat signiert sind:
-Windows über „Weitere Informationen“ → „Trotzdem ausführen“, macOS unter Systemeinstellungen → Datenschutz & Sicherheit → „Dennoch öffnen“.
+All packages include Stockfish 19. Windows and macOS show a warning on first start because the programs are not signed with a paid certificate:
+on Windows choose "More info" → "Run anyway", on macOS go to System Settings → Privacy & Security → "Open Anyway".
 
-Herkunft prüfen: `gh attestation verify <Datei> --repo antonsxh/flashchess`. Prüfsummen stehen in `SHA256SUMS`.
+Verify the origin: `gh attestation verify <file> --repo antonsxh/flashchess`. Checksums are in `SHA256SUMS`.

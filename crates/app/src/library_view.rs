@@ -1,4 +1,4 @@
-//! Partiensammlung mit Filtern und Sammelanalyse.
+//! Game collection with filters and bulk analysis.
 
 use std::sync::Arc;
 

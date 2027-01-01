@@ -1,4 +1,4 @@
-//! Statistik über die eigenen Partien.
+//! Statistics about the user's own games.
 
 use flashchess_core::{
     review::{Class, Phase},
@@ -18,7 +18,7 @@ use crate::{
 
 pub struct InsightsView {
     data: Insights,
-    /// (Anzahl Partien, Anzahl Reviews, Nutzernamen) beim letzten Rechnen.
+    /// (number of games, number of reviews, user names) at the last computation.
     key: (usize, usize, String),
 }
 
@@ -102,7 +102,7 @@ fn trend(values: Vec<f64>, cx: &Context<InsightsView>) -> Div {
     let p = pal(cx);
     let low = values.iter().copied().fold(100., f64::min).min(95.);
     let low = ((low - 3.) / 10.).floor() * 10.;
-    // Gleitender Mittelwert über fünf Partien glättet Ausreißer.
+    // A moving average over five games smooths outliers.
     let smooth: Vec<f64> = (0..values.len())
         .map(|i| {
             let w = &values[i.saturating_sub(4)..=i];

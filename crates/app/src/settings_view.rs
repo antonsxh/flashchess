@@ -1,4 +1,4 @@
-//! Einstellungen.
+//! Settings.
 
 use flashchess_core::{
     engine_install::VERSION,
@@ -30,7 +30,7 @@ fn set(cx: &mut gpui::App, f: impl FnOnce(&mut Settings)) {
     store(cx).update(cx, |s, cx| s.change(cx, f));
 }
 
-/// Zahl mit Minus und Plus.
+/// Number with minus and plus.
 fn stepper(
     id: &'static str,
     label: &str,

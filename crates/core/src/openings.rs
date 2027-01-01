@@ -1,4 +1,4 @@
-//! Eröffnungsnamen und Explorer aus dem eingebetteten Lichess-Datensatz (CC0).
+//! Opening names and explorer from the embedded Lichess dataset (CC0).
 
 use std::{collections::HashMap, sync::LazyLock};
 
@@ -22,12 +22,12 @@ pub struct Opening {
     pub sans: Vec<String>,
 }
 
-/// Ein Zug im Explorer.
+/// A move in the explorer.
 #[derive(Clone, Debug)]
 pub struct BookMove {
     pub uci: String,
     pub san: String,
-    /// Anzahl der bekannten Varianten, die hier durchlaufen.
+    /// Number of known lines that pass through here.
     pub lines: u32,
     pub name: Option<&'static str>,
 }
@@ -105,7 +105,7 @@ impl Book {
         self.by_epd.get(&epd(pos)).map(|&i| &self.openings[i])
     }
 
-    /// Theorie heißt: benannte Stellung oder Zwischenstation dorthin.
+    /// Book means: a named position or a stop on the way to one.
     pub fn contains(&self, pos: &Chess) -> bool {
         let key = epd(pos);
         self.by_epd.contains_key(&key) || self.next.contains_key(&key)
@@ -123,13 +123,13 @@ impl Book {
         moves
     }
 
-    /// Letzte benannte Eröffnung entlang der Stellungen.
+    /// Last named opening along the positions.
     pub fn name_game(&self, positions: &[Chess]) -> Option<&Opening> {
         positions.iter().take(40).rev().find_map(|p| self.lookup(p))
     }
 
-    /// Verbreitete Eröffnungen zuerst: je Familie im Wechsel, große Familien
-    /// voran, kurze Varianten vor langen.
+    /// Common openings first: families take turns, large families
+    /// lead, short lines come before long ones.
     pub fn popular(&self, min_plies: usize) -> Vec<usize> {
         let family = crate::stats::family;
         let mut groups: HashMap<&str, Vec<usize>> = HashMap::new();

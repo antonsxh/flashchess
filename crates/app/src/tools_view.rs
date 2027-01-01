@@ -1,4 +1,4 @@
-//! Werkzeuge: Brett-Editor, Schachuhr, Elo-Rechner.
+//! Tools: board editor, chess clock, Elo calculator.
 
 use std::time::{Duration, Instant};
 
@@ -47,9 +47,9 @@ struct Clock {
     minutes: u32,
     increment: u32,
     left: [Duration; 2],
-    /// Wer gerade denkt und seit wann.
+    /// Who is thinking, and since when.
     running: Option<(usize, Instant)>,
-    /// Seite, die nach einer Pause weitermacht.
+    /// Side that continues after a pause.
     paused: Option<usize>,
     flagged: Option<usize>,
 }
@@ -74,7 +74,7 @@ impl Clock {
         }
     }
 
-    /// `side` hat gezogen, jetzt läuft die andere Uhr.
+    /// `side` has moved, now the other clock runs.
     fn press(&mut self, side: usize) {
         if self.flagged.is_some() {
             return;
@@ -138,7 +138,7 @@ impl ToolsView {
                         this.setup.board.discard_piece_at(*sq)
                     }
                     Brush::Put(p) => {
-                        // Jede Seite hat genau einen König: der alte weicht.
+                        // Each side has exactly one king: the old one gives way.
                         if p.role == Role::King
                             && let Some(old) = this.setup.board.king_of(p.color)
                         {
@@ -185,7 +185,7 @@ impl ToolsView {
     fn position(&self) -> Result<Chess, String> {
         let mut s = self.setup.clone();
         s.ep_square = None;
-        // Rochaderechte ohne Turm auf dem Feld sind bedeutungslos.
+        // Castling rights without a rook on its square are meaningless.
         s.castling_rights &= s.board.by_role(Role::Rook);
         Chess::from_setup(s, CastlingMode::Standard)
             .or_else(|e| e.ignore_invalid_castling_rights())
@@ -349,7 +349,7 @@ impl ToolsView {
             )
     }
 
-    /// Aktualisiert die Anzeige, solange die Uhr läuft.
+    /// Updates the display while the clock is running.
     fn tick(&mut self, cx: &mut Context<Self>) {
         if self.ticking {
             return;
@@ -610,7 +610,7 @@ mod tests {
         let mut c = Clock::new(1, 5);
         c.press(1);
         assert_eq!(c.running.unwrap().0, 0);
-        // Die falsche Seite kann nicht drücken.
+        // The wrong side cannot press.
         c.press(1);
         assert_eq!(c.running.unwrap().0, 0);
         c.press(0);

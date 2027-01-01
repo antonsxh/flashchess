@@ -1,8 +1,8 @@
-//! Partie-Review: jede Stellung rechnen, Züge einordnen, Genauigkeit bestimmen.
+//! Game review: evaluate every position, classify moves, compute accuracy.
 //!
-//! Die Formeln sind öffentlich dokumentiert und hier bewusst nachvollziehbar:
-//! Gewinnwahrscheinlichkeit und Genauigkeit folgen <https://lichess.org/page/accuracy>,
-//! die Schwellen der Zugklassen dem „Expected Points“-Modell von Chess.com.
+//! The formulas are publicly documented and deliberately easy to follow here:
+//! winning chances and accuracy follow <https://lichess.org/page/accuracy>, the
+//! thresholds of the move classes follow the Chess.com "Expected Points" model.
 
 use std::{
     path::PathBuf,
@@ -22,6 +22,7 @@ use crate::{
     game::{Game, parse_uci},
     openings::book,
     tactics::{sacrifice, see},
+    tr,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -72,7 +73,7 @@ impl Class {
         )
     }
 
-    /// Lohnt sich als Aufgabe „Finde den besseren Zug“.
+    /// Worth a "find the better move" exercise.
     pub fn is_serious(self) -> bool {
         matches!(self, Class::Mistake | Class::Miss | Class::Blunder)
     }
@@ -81,14 +82,14 @@ impl Class {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MoveReview {
     pub class: Class,
-    /// Bewertung nach dem Zug.
+    /// Evaluation after the move.
     pub eval: Score,
-    /// Verlorene Gewinnwahrscheinlichkeit in Prozentpunkten.
+    /// Winning chances lost, in percentage points.
     pub loss: f64,
     pub accuracy: f64,
-    /// Beste Variante aus der Stellung vor dem Zug.
+    /// Best line from the position before the move.
     pub best: Vec<String>,
-    /// Abstand zum zweitbesten Zug in Prozentpunkten.
+    /// Gap to the second-best move in percentage points.
     pub gap: f64,
 }
 
@@ -106,13 +107,13 @@ impl Phase {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SideReview {
     pub accuracy: f64,
-    /// Durchschnittlicher Verlust in Hundertstelbauern.
+    /// Average centipawn loss.
     pub acpl: f64,
-    /// Geschätzte Spielstärke in dieser einen Partie.
+    /// Estimated playing strength in this one game.
     pub elo: u32,
-    /// Reihenfolge wie [`Class::ALL`].
+    /// Order as in [`Class::ALL`].
     pub counts: [u32; 11],
-    /// Reihenfolge wie [`Phase::ALL`]; `None`, wenn die Phase nicht vorkam.
+    /// Order as in [`Phase::ALL`]; `None` if the phase did not occur.
     pub phases: [Option<f64>; 3],
 }
 
@@ -132,7 +133,7 @@ pub struct Review {
     pub black: SideReview,
     pub eco: Option<String>,
     pub opening: Option<String>,
-    /// Halbzug, mit dem Mittel- bzw. Endspiel beginnt.
+    /// Ply at which the middlegame or endgame starts.
     pub middlegame: Option<usize>,
     pub endgame: Option<usize>,
 }
@@ -142,7 +143,7 @@ impl Review {
         c.fold_wb(&self.white, &self.black)
     }
 
-    /// Bewertung der Stellung nach `ply` Halbzügen.
+    /// Evaluation of the position after `ply` plies.
     pub fn eval_at(&self, ply: usize) -> Score {
         match ply {
             0 => self.start_eval,
@@ -208,26 +209,26 @@ fn phase_of(mid: Option<usize>, end: Option<usize>, ply: usize) -> Phase {
 pub struct ReviewConfig {
     pub engine: PathBuf,
     pub depth: u32,
-    /// Parallel laufende Engine-Prozesse mit je einem Thread.
+    /// Engine processes running in parallel with one thread each.
     pub workers: usize,
     pub hash_mb: u32,
 }
 
-/// Ergebnis der Engine für eine Stellung.
+/// The engine's result for one position.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Evaluated {
     pub score: Score,
     pub lines: Vec<PvLine>,
 }
 
-/// Bewertet alle Stellungen parallel. `progress` bekommt (fertig, gesamt).
+/// Evaluates all positions in parallel. `progress` receives (done, total).
 pub fn evaluate(
     positions: &[Chess],
     cfg: &ReviewConfig,
     cancel: &AtomicBool,
     progress: &(dyn Fn(usize, usize) + Sync),
 ) -> Result<(Vec<Evaluated>, String)> {
-    // Zusammenhängende Blöcke nutzen die Hashtabelle der Engine besser aus.
+    // Contiguous blocks make better use of the engine's hash table.
     const BLOCK: usize = 4;
     let next = AtomicUsize::new(0);
     let done = AtomicUsize::new(0);
@@ -270,10 +271,13 @@ pub fn evaluate(
         return Err(e);
     }
     if cancel.load(Ordering::Relaxed) {
-        bail!("Analyse abgebrochen");
+        bail!(tr!("Analyse abgebrochen", "Analysis cancelled"));
     }
     let evals: Option<Vec<_>> = slots.into_inner().unwrap().into_iter().collect();
-    Ok((evals.ok_or_else(|| anyhow!("Analyse unvollständig"))?, name))
+    Ok((
+        evals.ok_or_else(|| anyhow!(tr!("Analyse unvollständig", "Analysis incomplete")))?,
+        name,
+    ))
 }
 
 fn evaluate_one(
@@ -298,7 +302,10 @@ fn evaluate_one(
             score: Score::Cp(0),
             lines: vec![],
         }),
-        None => bail!("Engine lieferte keine Bewertung"),
+        None => bail!(tr!(
+            "Engine lieferte keine Bewertung",
+            "The engine returned no evaluation"
+        )),
     }
 }
 
@@ -318,13 +325,13 @@ pub fn review_game(
 ) -> Result<Review> {
     let positions = game.positions();
     if positions.len() < 2 {
-        bail!("Partie enthält keine Züge");
+        bail!(tr!("Partie enthält keine Züge", "The game has no moves"));
     }
     let (evals, engine) = evaluate(&positions, cfg, cancel, progress)?;
     Ok(build_review(game, &positions, &evals, engine, cfg.depth))
 }
 
-/// Reine Auswertung ohne Engine – dadurch mit festen Werten testbar.
+/// Pure evaluation without an engine, so it can be tested with fixed values.
 pub fn build_review(
     game: &Game,
     positions: &[Chess],
@@ -345,7 +352,7 @@ pub fn build_review(
             in_book,
             moves.last(),
         );
-        // Wer die Theorie mit einem Fehler verlässt, kehrt nicht zu ihr zurück.
+        // Whoever leaves the book with a mistake does not return to it.
         in_book = in_book && matches!(m.class, Class::Book | Class::Forced);
         moves.push(m);
     }
@@ -461,11 +468,11 @@ fn classify(
     let us = before.turn();
     let second_win = win_before - gap;
     if let Ok(m) = parse_uci(before, uci) {
-        // Brillant: korrektes Opfer, das nicht nur eine gewonnene Stellung verziert.
+        // Brilliant: a sound sacrifice that does more than decorate a won position.
         if loss <= 2.0 && win_after >= 45.0 && second_win < 97.0 && sacrifice(before, m) >= 2 {
             return Class::Brilliant;
         }
-        // Großartig: der einzige gute Zug – simpler Materialgewinn zählt nicht.
+        // Great: the only good move; simply winning material does not count.
         let wins_material_plainly = m.is_capture() && see(before.board(), m.to(), us) >= 1;
         let mates = after_is_mate(before, m);
         if is_best && gap >= 10.0 && win_after >= 30.0 && !wins_material_plainly && !mates {
@@ -475,8 +482,8 @@ fn classify(
     if is_best {
         return Class::Best;
     }
-    // Verpasst: Der Gegner hat gepatzt oder ein Matt lag auf dem Brett, und die
-    // Chance blieb liegen, ohne dass die eigene Stellung zusammenbricht.
+    // Miss: the opponent blundered or there was a mate on the board, and the
+    // chance was passed up without the own position collapsing.
     let opponent_erred = previous.is_some_and(|p| p.loss >= 10.0);
     let missed_mate = match eval.score {
         Score::Mate(n) => us.fold_wb(n, -n) > 0 && win_after < 95.0,
@@ -500,7 +507,7 @@ fn after_is_mate(before: &Chess, m: shakmaty::Move) -> bool {
     after.is_checkmate()
 }
 
-/// Genauigkeit eines Zugs aus dem Verlust an Gewinnwahrscheinlichkeit.
+/// Accuracy of a move from the winning chances it lost.
 pub fn move_accuracy(loss: f64) -> f64 {
     if loss <= 0.0 {
         return 100.0;
@@ -508,7 +515,7 @@ pub fn move_accuracy(loss: f64) -> f64 {
     (103.1668 * (-0.04354 * loss).exp() - 3.1669 + 1.0).clamp(0.0, 100.0)
 }
 
-/// Mittel aus volatilitätsgewichtetem und harmonischem Mittel (Lichess).
+/// Mean of the volatility-weighted and the harmonic mean (Lichess).
 fn game_accuracy(
     evals: &[Evaluated],
     moves: &[MoveReview],
@@ -535,8 +542,8 @@ fn game_accuracy(
     (n > 0.0).then(|| (sum / weights + n / inverse) / 2.0)
 }
 
-/// Grobe Spielstärke aus dem Durchschnittsverlust. Eine einzelne Partie sagt
-/// wenig aus; eine bekannte Wertung zieht die Schätzung deshalb zu sich.
+/// Rough strength from the average loss. A single game says little, so a
+/// known rating pulls the estimate towards itself.
 pub fn estimate_elo(acpl: f64, rating: Option<u32>) -> u32 {
     let raw = 3100.0 * (-0.01 * acpl).exp();
     let elo = match rating {
@@ -547,7 +554,7 @@ pub fn estimate_elo(acpl: f64, rating: Option<u32>) -> u32 {
             if diff > 0.0 {
                 r * (-0.005 * diff).exp()
             } else {
-                // Nach oben hin begrenzt durch die ungewichtete Schätzung.
+                // Capped by the unweighted estimate.
                 (r / (0.005 * diff).exp()).min(raw.max(r))
             }
         }
@@ -556,7 +563,7 @@ pub fn estimate_elo(acpl: f64, rating: Option<u32>) -> u32 {
     (elo.clamp(100.0, 3200.0) / 10.0).round() as u32 * 10
 }
 
-/// Beginn von Mittel- und Endspiel, angelehnt an den Divider von Lichess.
+/// Start of middlegame and endgame, modelled on the Lichess divider.
 fn divide(positions: &[Chess]) -> (Option<usize>, Option<usize>) {
     let pieces = |p: &Chess| {
         let b = p.board();
@@ -614,7 +621,7 @@ mod tests {
         let classes: Vec<_> = r.moves.iter().map(|m| m.class).collect();
         assert_eq!(classes[..4], [Class::Book; 4]);
         assert_eq!(classes[4], Class::Blunder);
-        // Simples Zurückschlagen ist „Best“, nicht „Great“.
+        // Simply recapturing is "Best", not "Great".
         assert_eq!(classes[5], Class::Best);
         assert!(r.black.accuracy > r.white.accuracy);
         assert!(r.white.acpl > 50.0);

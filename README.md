@@ -1,93 +1,95 @@
-<p align="center"><img src="assets/icon.svg" width="112" height="112" alt="flashchess-Logo: Springer mit Blitz als Mähne"></p>
+<p align="center"><img src="assets/icon.svg" width="112" height="112" alt="flashchess logo: a knight with a lightning bolt as its mane"></p>
 
 <h1 align="center">flashchess</h1>
 
-<p align="center">Schachpartien verstehen – mit Stockfish, vollständig auf dem eigenen Rechner.<br>
-Native Desktop-App für Linux, Windows und macOS, geschrieben in Rust mit <a href="https://gpui.rs">GPUI 0.3.0</a>.</p>
+<p align="center">Understand your chess games – with Stockfish, entirely on your own computer.<br>
+Native desktop app for Linux, Windows and macOS, written in Rust with <a href="https://gpui.rs">GPUI 0.3.0</a>.</p>
 
 <p align="center">
-<a href="https://github.com/antonsxh/flashchess/releases/latest"><img src="https://img.shields.io/github/v/release/antonsxh/flashchess?label=Download&color=6a4bea" alt="Neueste Version"></a>
+<a href="https://github.com/antonsxh/flashchess/releases/latest"><img src="https://img.shields.io/github/v/release/antonsxh/flashchess?label=Download&color=6a4bea" alt="Latest version"></a>
 <a href="https://github.com/antonsxh/flashchess/actions/workflows/ci.yml"><img src="https://github.com/antonsxh/flashchess/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
 </p>
 
-![Partie-Bericht in flashchess](docs/screenshot.png)
+<p align="center">English · <a href="README.de.md">Deutsch</a></p>
 
-## Was die App kann
+![Game report in flashchess](docs/screenshot.png)
 
-- **Partien holen:** Chess.com- oder Lichess-Name, Lichess-Link, PGN (Datei, Zwischenablage, Ziehen und Ablegen, auch viele auf einmal), FEN
-- **Partie-Review:** elf Zugklassen, Genauigkeit, geschätzte Spielstärke, Phasen, Verlaufsgraph, Schlüsselmomente, Coach-Texte, „Fehler wiederholen“
-- **Analysebrett:** Live-Engine mit bis zu fünf Varianten, Drohungsanzeige, Varianten ausprobieren, Eröffnungs-Explorer
-- **Training:** 4.901 Aufgaben nach Motiven mit eigener Wertung, Tagesaufgabe, eigene Fehler, Woodpecker-Sätze, Eröffnungstrainer mit Wiederholungen
-- **Spielen:** acht Bots von 400 bis zur vollen Stockfish-Stärke
-- **Statistik, Werkzeuge, Export:** Profil über alle Partien, Brett-Editor, Schachuhr, Elo-Rechner; Export als PGN, PNG und GIF
-- Deutsch und Englisch, hell und dunkel, fünf Bretter, drei Figurensätze
+## Features
 
-Netzwerk nutzt flashchess nur auf Knopfdruck: beim Laden von Partien und einmalig, falls Stockfish fehlt.
+- **Get your games:** Chess.com or Lichess name, Lichess link, PGN (file, clipboard, drag and drop, many at once), FEN
+- **Game review:** eleven move classes, accuracy, estimated playing strength, phases, evaluation graph, coach texts, "Retry mistakes", and a button that takes you to the next key moment
+- **Analysis board:** live engine with up to five lines, threat display, try out variations, opening explorer
+- **Training:** 4,901 puzzles by theme with their own rating, daily puzzle, your own mistakes, Woodpecker sets, opening trainer with spaced repetition
+- **Play:** eight bots from 400 to full Stockfish strength
+- **Statistics, tools, export:** profile across all games, board editor, chess clock, Elo calculator; export as PGN, PNG and GIF
+- English and German, light and dark, five boards, three piece sets
 
-## Installieren
+flashchess only uses the network when you press a button: to load games, and once if Stockfish is missing.
 
-Alle Pakete liegen unter [Releases](https://github.com/antonsxh/flashchess/releases/latest), Stockfish 19 ist jeweils dabei.
+## Install
 
-| System | Paket |
+All packages are under [Releases](https://github.com/antonsxh/flashchess/releases/latest) and include Stockfish 19.
+
+| System | Package |
 | --- | --- |
-| Debian 13, Ubuntu 24.04 und neuer | `sudo apt install ./flashchess_*.deb` |
+| Debian 13, Ubuntu 24.04 and later | `sudo apt install ./flashchess_*.deb` |
 | Fedora | `sudo dnf install ./flashchess-*.rpm` |
 | Arch Linux | `sudo pacman -U flashchess-*.pkg.tar.zst` |
-| anderes Linux (ab glibc 2.39) | `.AppImage` oder `.tar.gz` |
+| Other Linux (glibc 2.39 or later) | `.AppImage` or `.tar.gz` |
 | Windows 10/11 | `windows-x86_64.zip` |
-| macOS 11 und neuer | `macos-aarch64.zip` (Apple-Chip) oder `macos-x86_64.zip` (Intel) |
+| macOS 11 and later | `macos-aarch64.zip` (Apple silicon) or `macos-x86_64.zip` (Intel) |
 
-Windows und macOS warnen beim ersten Start, weil die Programme nicht mit einem gekauften Zertifikat signiert sind.
+Windows and macOS show a warning on first start because the programs are not signed with a paid certificate.
 
-**NixOS und Nix:** ausprobieren mit `nix run github:antonsxh/flashchess`. Dauerhaft in einer Flake-Konfiguration:
+**NixOS and Nix:** try it with `nix run github:antonsxh/flashchess`. To install it permanently in a flake configuration:
 
 ```nix
 {
   inputs.flashchess.url = "github:antonsxh/flashchess";
 
-  # in den Modulen des Systems:
+  # in your system's modules:
   environment.systemPackages = [
     inputs.flashchess.packages.${pkgs.stdenv.hostPlatform.system}.default
   ];
 }
 ```
 
-## Entwickeln
+## Development
 
 ```sh
-cargo run                # App starten
-cargo test --workspace   # Tests ohne Engine
-cargo xtask engine       # offizielles Stockfish 19 nach dist/engine laden (Prüfsumme fest hinterlegt)
+cargo run                # start the app
+cargo test --workspace   # tests without an engine
+cargo xtask engine       # download the official Stockfish 19 to dist/engine (pinned checksum)
 FLASHCHESS_STOCKFISH=$PWD/dist/engine/linux-x86_64/stockfish cargo test -p flashchess-core
-cargo xtask package      # fertiges Paket samt Stockfish unter dist/
-cargo xtask linux-packages  # daraus .deb, .rpm, Arch-Paket und AppImage (braucht patchelf, mksquashfs)
-cargo run -- --self-test    # öffnet das Fenster, analysiert eine Partie, beendet sich mit 0
+cargo xtask package      # finished package including Stockfish in dist/
+cargo xtask linux-packages  # turns it into .deb, .rpm, Arch package and AppImage (needs patchelf, mksquashfs)
+cargo run -- --self-test    # opens the window, analyses a game, exits with 0
 ```
 
-Linux braucht zum Bauen die Entwicklungspakete von ALSA, Fontconfig, FreeType, xkbcommon, Wayland und XCB.
-Unter Debian/Ubuntu:
+Building on Linux needs the development packages of ALSA, Fontconfig, FreeType, xkbcommon, Wayland and XCB.
+On Debian/Ubuntu:
 
 ```sh
 sudo apt install libasound2-dev libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev
 ```
 
-Mit Nix reicht `nix develop`. Windows braucht die MSVC-Buildtools, macOS Xcode (für den Metal-Compiler).
+With Nix, `nix develop` is enough. Windows needs the MSVC build tools, macOS needs Xcode (for the Metal compiler).
 
-| Ordner | Inhalt |
+| Folder | Contents |
 | --- | --- |
-| `crates/core` | Partien, UCI, Review, Coach, Eröffnungen, Aufgaben, Statistik, Export – ohne Oberfläche |
-| `crates/app` | Oberfläche in GPUI |
-| `packaging`, `nix` | Linux-Pakete, Flake |
-| `xtask` | Engine laden, Aufgabensatz und Icons erzeugen, Pakete bauen |
-| `docs/` | [Umsetzung der Chessigma-Funktionen](docs/FUNKTIONEN.md) |
+| `crates/core` | games, UCI, review, coach, openings, puzzles, statistics, export – without a user interface |
+| `crates/app` | user interface in GPUI |
+| `packaging`, `nix` | Linux packages, flake |
+| `xtask` | download the engine, generate puzzle set and icons, build packages |
+| `docs/` | [How Chessigma's features are implemented](docs/FEATURES.md) |
 
-### Neue Version veröffentlichen
+### Releasing a new version
 
-1. Version in `Cargo.toml` erhöhen, Abschnitt in `CHANGELOG.md` ergänzen, auf `main` pushen.
-2. Optional den Workflow „Release“ von Hand starten: Generalprobe ohne Veröffentlichung, wärmt den Cache auf.
-3. `git tag vX.Y.Z && git push origin vX.Y.Z`. Veröffentlicht wird nur, wenn Tests, Pakete und Probeinstallationen auf allen Systemen klappen.
+1. Bump the version in `Cargo.toml`, rename "Unreleased" in `CHANGELOG.md` to the new version, push to `main`.
+2. Optionally start the "Release" workflow by hand: a dress rehearsal without publishing that warms up the cache.
+3. `git tag vX.Y.Z && git push origin vX.Y.Z`. It is only published if tests, packages and trial installations succeed on all systems.
 
-## Lizenz
+## Licence
 
-GPL-3.0-or-later, siehe [LICENSE](LICENSE). Fremde Bestandteile stehen in [THIRD-PARTY.md](THIRD-PARTY.md).
-flashchess ist nicht mit Chess.com, Lichess oder Chessigma verbunden.
+GPL-3.0-or-later, see [LICENSE](LICENSE). Third-party components are listed in [THIRD-PARTY.md](THIRD-PARTY.md).
+flashchess is not affiliated with Chess.com, Lichess or Chessigma.

@@ -1,4 +1,4 @@
-//! Farben und alles, was eine Zugklasse nach außen zeigt.
+//! Colours and everything a move class shows to the outside.
 
 use flashchess_core::{lang::Lang, review::Class, settings::Naming};
 use gpui::{App, Global, Hsla, rgb};

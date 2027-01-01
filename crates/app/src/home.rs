@@ -1,4 +1,4 @@
-//! Startseite: Partien holen und dort weitermachen, wo man aufgehört hat.
+//! Home page: load games and continue where you left off.
 
 use flashchess_core::{
     game::{Source, parse_fen},

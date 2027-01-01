@@ -1,5 +1,5 @@
-//! Einzeiliges Textfeld. Abgeleitet vom Beispiel `input.rs` aus GPUI
-//! (Apache-2.0, Zed Industries), ergänzt um Ereignisse und das Farbschema.
+//! Single-line text field. Derived from GPUI's example `input.rs`
+//! (Apache-2.0, Zed Industries), extended with events and the colour scheme.
 
 use std::ops::Range;
 
