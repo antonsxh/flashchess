@@ -19,6 +19,7 @@ mod home;
 mod input;
 mod insights_view;
 mod library_view;
+mod onboarding;
 mod play_view;
 mod self_test;
 mod settings_view;
@@ -44,6 +45,7 @@ use crate::{
     home::Home,
     insights_view::InsightsView,
     library_view::LibraryView,
+    onboarding::Onboarding,
     play_view::PlayView,
     settings_view::SettingsView,
     store::{Page, StoreEvent, go, lang, st, store},
@@ -65,6 +67,9 @@ struct Shell {
     insights: Entity<InsightsView>,
     tools: Entity<ToolsView>,
     settings: Entity<SettingsView>,
+    onboarding: Entity<Onboarding>,
+    /// Whether the introduction was visible at the last change of the store.
+    introducing: bool,
 }
 
 /// Narrow windows only keep the icons.
@@ -79,6 +84,15 @@ pub fn sidebar_width(window: &Window) -> f32 {
 impl Shell {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Shell {
         cx.subscribe_in(&store(cx), window, |this, _, e, window, cx| match e {
+            StoreEvent::ShowOnboarding => {
+                store(cx).update(cx, |s, cx| s.change(cx, |s| s.onboarded = false));
+                this.onboarding.update(cx, |v, cx| v.restart(window, cx));
+            }
+            // Imports normally lead to the games; here they lead to the next step.
+            _ if !st(cx).settings.onboarded => {
+                this.onboarding
+                    .update(cx, |v, cx| v.games_loaded(window, cx));
+            }
             StoreEvent::Navigate(p) => this.navigate(*p, window, cx),
             StoreEvent::OpenGame(g) => {
                 let g = g.clone();
@@ -91,8 +105,25 @@ impl Shell {
             }
         })
         .detach();
-        cx.observe(&store(cx), |_, _, cx| cx.notify()).detach();
+        cx.observe(&store(cx), |this, _, cx| {
+            let introducing = !st(cx).settings.onboarded;
+            if this.introducing && !introducing {
+                // Picks up the user name from the introduction.
+                this.home = cx.new(Home::new);
+            }
+            this.introducing = introducing;
+            cx.notify();
+        })
+        .detach();
+        let onboarding = cx.new(|cx| Onboarding::new(window, cx));
+        let introducing = !st(cx).settings.onboarded;
+        if introducing {
+            let handle = onboarding.focus_handle(cx);
+            window.focus(&handle, cx);
+        }
         Shell {
+            onboarding,
+            introducing,
             page: Page::Home,
             home: cx.new(Home::new),
             library: cx.new(LibraryView::new),
@@ -322,6 +353,7 @@ impl Render for Shell {
             Page::Tools => self.tools.clone().into_any_element(),
             Page::Settings => self.settings.clone().into_any_element(),
         };
+        let onboarded = st(cx).settings.onboarded;
         let toast = st(cx).toast.clone().map(|(text, error)| {
             let color = if error { p.bad } else { p.good };
             div()
@@ -362,14 +394,14 @@ impl Render for Shell {
             .text_color(p.text)
             .font_family("Inter")
             .when(own_frame, |d| d.child(self.titlebar(cx)))
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_h_0()
-                    .child(self.sidebar(window, cx))
-                    .child(div().flex_1().min_w_0().h_full().child(content)),
-            )
+            .child(div().flex().flex_1().min_h_0().map(|d| {
+                if onboarded {
+                    d.child(self.sidebar(window, cx))
+                        .child(div().flex_1().min_w_0().h_full().child(content))
+                } else {
+                    d.child(self.onboarding.clone())
+                }
+            }))
             .children(toast)
             .when(own_frame && !window.is_maximized(), |d| {
                 d.children(resize_edges(window))
@@ -395,6 +427,7 @@ fn main() {
         input::bind_keys(cx);
         game_view::bind_keys(cx);
         tools_view::bind_keys(cx);
+        onboarding::bind_keys(cx);
         cx.bind_keys([KeyBinding::new(secondary!("q"), Quit, None)]);
         cx.on_action(|_: &Quit, cx| cx.quit());
         store::init(cx);
@@ -415,6 +448,10 @@ fn main() {
             move |window, cx| {
                 // PGN files as arguments: "Open with flashchess".
                 let files: Vec<_> = std::env::args_os().skip(1).map(Into::into).collect();
+                if !files.is_empty() {
+                    // Opened with a game: show it. Not saved, just for this start.
+                    store(cx).update(cx, |s, _| s.settings.onboarded = true);
+                }
                 let shell = cx.new(|cx| Shell::new(window, cx));
                 if self_test {
                     self_test::start(window, cx);

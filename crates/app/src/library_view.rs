@@ -205,10 +205,9 @@ pub struct LibraryView {
 
 impl LibraryView {
     pub fn new(cx: &mut Context<Self>) -> Self {
-        let l = lang(cx);
         let search = cx.new(|cx| {
             TextInput::new(
-                l.t("Spieler, Eröffnung oder Datum", "Player, opening or date"),
+                ("Spieler, Eröffnung oder Datum", "Player, opening or date"),
                 "",
                 cx,
             )

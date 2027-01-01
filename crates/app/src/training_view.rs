@@ -80,10 +80,9 @@ impl TrainingView {
             }
         })
         .detach();
-        let l = lang(cx);
         let search = cx.new(|cx| {
             TextInput::new(
-                l.t(
+                (
                     "Eröffnung suchen, z. B. Sicilian",
                     "Search openings, e.g. Sicilian",
                 ),

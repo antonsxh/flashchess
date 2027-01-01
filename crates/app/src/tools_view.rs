@@ -152,8 +152,8 @@ impl ToolsView {
             this.show(cx);
         })
         .detach();
-        let own = cx.new(|cx| TextInput::new("1500", "1500", cx));
-        let opponent = cx.new(|cx| TextInput::new("1600", "1600", cx));
+        let own = cx.new(|cx| TextInput::new(("1500", "1500"), "1500", cx));
+        let opponent = cx.new(|cx| TextInput::new(("1600", "1600"), "1600", cx));
         for i in [&own, &opponent] {
             cx.subscribe(i, |_, _, e, cx| {
                 if matches!(e, InputEvent::Changed) {

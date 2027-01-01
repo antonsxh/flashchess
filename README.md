@@ -17,6 +17,7 @@ Native desktop app for Linux, Windows and macOS, written in Rust with <a href="h
 ## Features
 
 - **Get your games:** Chess.com or Lichess name, Lichess link, PGN (file, clipboard, drag and drop, many at once), FEN
+- **Quick start:** a short introduction takes you from your username to the first review
 - **Game review:** eleven move classes, accuracy, estimated playing strength, phases, evaluation graph, coach texts, "Retry mistakes", and a button that takes you to the next key moment
 - **Analysis board:** live engine with up to five lines, threat display, try out variations, opening explorer
 - **Training:** 4,901 puzzles by theme with their own rating, daily puzzle, your own mistakes, Woodpecker sets, opening trainer with spaced repetition

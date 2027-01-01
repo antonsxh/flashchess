@@ -38,12 +38,11 @@ pub struct Home {
 impl Home {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let s = st(cx).settings.clone();
-        let l = s.lang;
-        let user = l.t("Benutzername", "Username");
+        let user = ("Benutzername", "Username");
         let chesscom = cx.new(|cx| TextInput::new(user, s.chesscom_user.clone(), cx));
         let lichess = cx.new(|cx| TextInput::new(user, s.lichess_user.clone(), cx));
-        let fen = cx
-            .new(|cx| TextInput::new(l.t("FEN oder Lichess-Link", "FEN or Lichess link"), "", cx));
+        let fen =
+            cx.new(|cx| TextInput::new(("FEN oder Lichess-Link", "FEN or Lichess link"), "", cx));
         for input in [&chesscom, &lichess, &fen] {
             cx.subscribe(input, |this, _, e, cx| {
                 if matches!(e, InputEvent::Submitted) {

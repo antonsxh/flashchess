@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Introduction on first start: language and look, load your games, straight into the first review – with an example game for everyone without an account. It can be shown again from the settings
 - "Next key moment" (N, back with Shift+N) jumps to the next mistake or great move in a review
 - New look: neutral greys with the yellow of the logo as the only accent, in light and dark
 - The default board is now walnut; the purple one is called "Violet" and has to be chosen again in the settings
