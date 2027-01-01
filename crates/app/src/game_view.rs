@@ -29,7 +29,17 @@ use crate::{
 
 actions!(
     game_view,
-    [Previous, Next, First, Last, Flip, ToggleEngine, CopyFen]
+    [
+        Previous,
+        Next,
+        First,
+        Last,
+        PreviousHighlight,
+        NextHighlight,
+        Flip,
+        ToggleEngine,
+        CopyFen
+    ]
 );
 
 pub fn bind_keys(cx: &mut gpui::App) {
@@ -41,6 +51,8 @@ pub fn bind_keys(cx: &mut gpui::App) {
         KeyBinding::new("up", First, c),
         KeyBinding::new("end", Last, c),
         KeyBinding::new("down", Last, c),
+        KeyBinding::new("n", NextHighlight, c),
+        KeyBinding::new("shift-n", PreviousHighlight, c),
         KeyBinding::new("f", Flip, c),
         KeyBinding::new("space", ToggleEngine, c),
         KeyBinding::new(secondary!("c"), CopyFen, c),
@@ -269,6 +281,24 @@ impl GameView {
             }
         } else if self.ply > 0 {
             self.goto(self.ply - 1, cx);
+        }
+    }
+
+    /// The closest key moment in that direction, unless mistakes are being retried.
+    fn highlight(&self, forward: bool) -> Option<usize> {
+        if self.retry.is_some() {
+            return None;
+        }
+        self.game.review.as_ref()?.highlight_from(self.ply, forward)
+    }
+
+    fn goto_highlight(&mut self, forward: bool, cx: &mut Context<Self>) {
+        if let Some(ply) = self.highlight(forward) {
+            // The report hides the coach, who explains what makes the move special.
+            if self.tab == Tab::Report {
+                self.tab = Tab::Moves;
+            }
+            self.goto(ply, cx);
         }
     }
 
@@ -821,10 +851,9 @@ impl GameView {
         let wins: Vec<f32> = (0..=n)
             .map(|i| r.eval_at(i).win_percent() as f32 / 100.)
             .collect();
-        let key = r.key_moments(12);
-        let dots: Vec<(usize, Hsla)> = key
-            .iter()
-            .map(|&i| (i + 1, class_color(r.moves[i].class)))
+        let dots: Vec<(usize, Hsla)> = r
+            .highlights()
+            .map(|i| (i + 1, class_color(r.moves[i].class)))
             .collect();
         let phases: Vec<usize> = [r.middlegame, r.endgame]
             .into_iter()
@@ -1456,7 +1485,7 @@ impl GameView {
                 p.text,
             )
         });
-        let moments = r.key_moments(6).into_iter().map(|i| {
+        let moments = r.key_moments(8).into_iter().map(|i| {
             let c = r.moves[i].class;
             let pos = &self.positions[i];
             let text = numbered_line(pos, std::slice::from_ref(&self.game.plies[i].san));
@@ -1496,7 +1525,6 @@ impl GameView {
             )
             .child(
                 button("retry", l.t("Fehler wiederholen", "Retry mistakes"))
-                    .primary()
                     .full()
                     .icon("target.svg")
                     .on_click(cx.listener(|t, _, _, cx| t.start_retry(cx))),
@@ -1643,6 +1671,43 @@ impl Render for GameView {
             .child(self.name_row(bottom, cx))
             .children(self.graph(side + if bar { 34. } else { 0. }, cx));
 
+        let highlights = (self.retry.is_none())
+            .then_some(game.review.as_ref())
+            .flatten()
+            .filter(|r| r.highlights().next().is_some())
+            .map(|_| {
+                row()
+                    .gap(px(8.))
+                    .flex_none()
+                    .child(
+                        icon_button(
+                            "prev-highlight",
+                            "arrow-left.svg",
+                            l.t(
+                                "Vorheriger Schlüsselmoment (Umschalt+N)",
+                                "Previous key moment (Shift+N)",
+                            ),
+                        )
+                        .kind(Kind::Normal)
+                        .disabled(self.highlight(false).is_none())
+                        .on_click(cx.listener(|t, _, _, cx| t.goto_highlight(false, cx))),
+                    )
+                    .child(
+                        div().flex_1().child(
+                            button(
+                                "next-highlight",
+                                l.t("Nächster Schlüsselmoment", "Next key moment"),
+                            )
+                            .primary()
+                            .full()
+                            .icon("zap.svg")
+                            .tip(l.t("Taste N", "Press N"))
+                            .disabled(self.highlight(true).is_none())
+                            .on_click(cx.listener(|t, _, _, cx| t.goto_highlight(true, cx))),
+                        ),
+                    )
+            });
+
         let nav = row()
             .gap(px(4.))
             .flex_none()
@@ -1775,6 +1840,7 @@ impl Render for GameView {
                         .child(content),
                 )
             })
+            .children(highlights)
             .child(nav);
 
         div()
@@ -1789,6 +1855,8 @@ impl Render for GameView {
             .on_action(cx.listener(|t, _: &Next, _, cx| t.step(true, cx)))
             .on_action(cx.listener(|t, _: &First, _, cx| t.goto(0, cx)))
             .on_action(cx.listener(|t, _: &Last, _, cx| t.goto(usize::MAX, cx)))
+            .on_action(cx.listener(|t, _: &NextHighlight, _, cx| t.goto_highlight(true, cx)))
+            .on_action(cx.listener(|t, _: &PreviousHighlight, _, cx| t.goto_highlight(false, cx)))
             .on_action(cx.listener(|t, _: &Flip, _, cx| {
                 t.board.update(cx, |b, _| b.flipped = !b.flipped);
                 cx.notify();

@@ -1,5 +1,10 @@
 # Änderungen
 
+## Unveröffentlicht
+
+- „Nächster Schlüsselmoment“ (Taste N, zurück mit Umschalt+N) springt im Review zum nächsten Fehler oder Glanzzug
+- Der Verlaufsgraph markiert alle Schlüsselmomente; in der Kurzliste verdrängen großartige Züge keine Fehler mehr
+
 ## 0.1.0
 
 Erste Veröffentlichung.
