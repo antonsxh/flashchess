@@ -1,5 +1,5 @@
-//! Coach: erklärt Züge in Worten, abgeleitet aus Engine-Varianten und Taktik.
-//! Läuft vollständig lokal, ohne Sprachmodell.
+//! Coach: explains moves in words, derived from engine lines and tactics.
+//! Runs entirely locally, without a language model.
 
 use shakmaty::{Chess, Color, Position, Role, Square};
 
@@ -23,11 +23,11 @@ pub fn role_name(lang: Lang, role: Role) -> &'static str {
     }
 }
 
-/// „den Springer“ / „the knight“
+/// "den Springer" / "the knight"
 fn object(lang: Lang, role: Role) -> String {
     match lang {
         Lang::De if role == Role::Queen => "die Dame".into(),
-        // Die schwache Deklination: Bauer, und sonst endungslos.
+        // Weak declension: "Bauer" takes an ending, the others do not.
         Lang::De if role == Role::Pawn => "den Bauern".into(),
         Lang::De => format!("den {}", role_name(lang, role)),
         Lang::En => format!("the {}", role_name(lang, role)),
@@ -62,7 +62,7 @@ fn headline(lang: Lang, class: Class, san: &str) -> String {
     format!("{san} {}", lang.t(de, en))
 }
 
-/// Was ein guter Zug konkret erreicht.
+/// What a good move actually achieves.
 fn idea(lang: Lang, pos: &Chess, uci: &str) -> Option<String> {
     let m = parse_uci(pos, uci).ok()?;
     let us = pos.turn();
@@ -92,7 +92,7 @@ fn idea(lang: Lang, pos: &Chess, uci: &str) -> Option<String> {
             Lang::En => format!("wins {} on {}", object(lang, captured), m.to()),
         });
     }
-    // Rettet der Zug eine Figur, die vorher hing?
+    // Does the move save a piece that was hanging?
     let hung = threatened(pos, us);
     if let Some((sq, role)) = hung.first()
         && !threatened_after(&after, us).iter().any(|(_, r)| r == role)
@@ -134,7 +134,7 @@ fn idea(lang: Lang, pos: &Chess, uci: &str) -> Option<String> {
     None
 }
 
-/// Hängende Figuren der Seite am Zug (der Gegner droht erst).
+/// Hanging pieces of the side to move (the opponent is only threatening yet).
 fn threatened(pos: &Chess, us: Color) -> Vec<(Square, Role)> {
     hanging(pos, us)
         .into_iter()
@@ -146,7 +146,7 @@ fn threatened_after(pos: &Chess, us: Color) -> Vec<(Square, Role)> {
     threatened(pos, us)
 }
 
-/// Einschätzung mit Farbe statt „du“: erklärt werden auch gegnerische Züge.
+/// Names the colour instead of "you": the opponent's moves are explained too.
 fn outlook(lang: Lang, score: Score) -> String {
     let white = score.win_percent();
     let (side, w) = if white >= 50.0 {
@@ -170,7 +170,7 @@ fn outlook(lang: Lang, score: Score) -> String {
     format!("{side} {}", lang.t(de, en))
 }
 
-/// Erklärung zu einem gespielten Zug. `reply` ist die beste Antwortvariante.
+/// Explains a played move. `reply` is the best line in response.
 pub fn explain(lang: Lang, before: &Chess, uci: &str, r: &MoveReview, reply: &[String]) -> String {
     let Ok(m) = parse_uci(before, uci) else {
         return String::new();
@@ -182,7 +182,7 @@ pub fn explain(lang: Lang, before: &Chess, uci: &str, r: &MoveReview, reply: &[S
     let mut out = vec![headline(lang, r.class, &san)];
 
     if r.class.is_error() {
-        // 1. Was geht schief?
+        // 1. What goes wrong?
         let mated = match r.eval {
             Score::Mate(n) => us.fold_wb(n, -n) < 0,
             _ => false,
@@ -222,7 +222,7 @@ pub fn explain(lang: Lang, before: &Chess, uci: &str, r: &MoveReview, reply: &[S
                 Lang::En => format!("After {s} things get uncomfortable."),
             });
         }
-        // 2. Was war besser?
+        // 2. What was better?
         if let Some(best) = r.best.first().and_then(|u| parse_uci(before, u).ok()) {
             let best_san = lang.san(&san_of(before, best));
             out.push(match (lang, idea(lang, before, &r.best[0])) {
@@ -274,7 +274,7 @@ pub fn explain(lang: Lang, before: &Chess, uci: &str, r: &MoveReview, reply: &[S
     out.join(" ")
 }
 
-/// Tipp für Aufgaben: nennt die Figur, nicht den Zug.
+/// Hint for puzzles: names the piece, not the move.
 pub fn hint(lang: Lang, pos: &Chess, uci: &str) -> String {
     let Ok(m) = parse_uci(pos, uci) else {
         return String::new();
@@ -311,7 +311,7 @@ mod tests {
 
     #[test]
     fn names_the_hanging_piece_and_the_better_move() {
-        // Weiß zieht den König, die Dame auf d4 hängt danach dem Läufer.
+        // White moves the king, which leaves the queen on d4 hanging to the bishop.
         let pos = parse_fen("4k3/6b1/8/8/3Q4/8/8/4K3 w - - 0 1").unwrap();
         let r = review(Class::Blunder, Score::Cp(-600), &["d4g7"]);
         let t = explain(Lang::De, &pos, "e1e2", &r, &["g7d4".into()]);

@@ -1,5 +1,5 @@
-//! Läuft gegen ein echtes Stockfish: `FLASHCHESS_STOCKFISH=… cargo test`.
-//! Ohne Engine werden diese Tests sichtbar übersprungen.
+//! Runs against a real Stockfish: `FLASHCHESS_STOCKFISH=… cargo test`.
+//! Without an engine these tests are visibly skipped.
 
 use std::{
     path::PathBuf,
@@ -21,7 +21,7 @@ use flashchess_core::{
 fn engine() -> Option<PathBuf> {
     let path = std::env::var_os("FLASHCHESS_STOCKFISH").map(PathBuf::from);
     if path.is_none() {
-        eprintln!("übersprungen: FLASHCHESS_STOCKFISH ist nicht gesetzt");
+        eprintln!("skipped: FLASHCHESS_STOCKFISH is not set");
     }
     path
 }
@@ -62,7 +62,7 @@ fn reviews_the_opera_game() {
     assert_eq!(r.moves.last().unwrap().eval, Score::Mated(true));
     assert!(r.opening.as_deref().unwrap().starts_with("Philidor"));
     assert!(r.white.accuracy > r.black.accuracy);
-    // 16. Db8+!! ist das berühmte Damenopfer.
+    // 16. Qb8+!! is the famous queen sacrifice.
     assert_eq!(r.moves[30].class, Class::Brilliant);
 }
 
@@ -104,13 +104,13 @@ fn live_engine_switches_positions() {
     let start = fen_of(&Chess::default());
     assert!(live.search(req(1, &start, 60)));
     std::thread::sleep(Duration::from_millis(400));
-    // Matt in 1 für Schwarz; die alte Suche muss dafür weichen.
+    // Mate in 1 for Black; the old search has to give way.
     let mate = "rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2";
     assert!(live.search(req(2, mate, 10)));
     loop {
         match rx
             .recv_timeout(Duration::from_secs(10))
-            .expect("Antwort der Engine")
+            .expect("an answer from the engine")
         {
             LiveUpdate::Done { tag, analysis } => {
                 assert_eq!(tag, 2);

@@ -1,4 +1,4 @@
-//! Gemeinsamer Zustand: Einstellungen, Partien, Training, Engine, Aufträge.
+//! Shared state: settings, games, training, engine, jobs.
 
 use std::{
     collections::VecDeque,
@@ -44,7 +44,7 @@ pub enum Page {
 pub enum StoreEvent {
     Navigate(Page),
     OpenGame(Arc<Game>),
-    /// Stellung ohne Partie auf dem Analysebrett öffnen.
+    /// Open a position without a game on the analysis board.
     OpenFen(String),
 }
 
@@ -69,11 +69,11 @@ pub struct Store {
     pub install: Install,
     pub job: Option<Job>,
     pub queue: VecDeque<String>,
-    /// (Text, Fehler?)
+    /// (text, is error)
     pub toast: Option<(SharedString, bool)>,
     toast_serial: u64,
     pub importing: bool,
-    /// Partie, deren Löschen noch bestätigt werden muss.
+    /// Game whose deletion still has to be confirmed.
     pub confirm_delete: Option<String>,
     dir: PathBuf,
     sounds: Sounds,
@@ -88,6 +88,7 @@ pub fn init(cx: &mut App) {
     let dir = data_dir();
     let settings: Settings = load_json(&dir.join("settings.json"));
     cx.set_global(Palette::new(settings.dark));
+    flashchess_core::lang::set_current(settings.lang);
     let store = cx.new(|_| Store {
         engine: engine_install::locate(settings.engine_path.as_deref(), &dir),
         library: Library::open(dir.join("games")),
@@ -110,7 +111,7 @@ pub fn store(cx: &App) -> Entity<Store> {
     cx.global::<Shared>().0.clone()
 }
 
-/// Lesender Zugriff.
+/// Read access.
 pub fn st(cx: &App) -> &Store {
     cx.global::<Shared>().0.read(cx)
 }
@@ -130,7 +131,7 @@ pub fn play_sound(s: Sound, cx: &App) {
     }
 }
 
-/// Geräusch passend zu einem Zug in SAN.
+/// Sound that fits a move in SAN.
 pub fn move_sound(san: &str, cx: &App) {
     let s = if san.ends_with('#') {
         Sound::End
@@ -187,6 +188,7 @@ impl Store {
 
     pub fn change(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Settings)) {
         f(&mut self.settings);
+        flashchess_core::lang::set_current(self.settings.lang);
         cx.set_global(Palette::new(self.settings.dark));
         let r = save_json(&self.dir.join("settings.json"), &self.settings);
         self.report(r, cx);
@@ -207,7 +209,7 @@ impl Store {
         cx.notify();
     }
 
-    /// Erster Aufruf fragt nach, der zweite löscht.
+    /// The first call asks, the second one deletes.
     pub fn delete_game(&mut self, id: &str, cx: &mut Context<Self>) {
         if self.confirm_delete.as_deref() != Some(id) {
             self.confirm_delete = Some(id.to_owned());
@@ -228,7 +230,7 @@ impl Store {
 
     // ------------------------------------------------------------- Import
 
-    /// Übernimmt PGN-Text. Eine einzelne Partie wird direkt geöffnet.
+    /// Takes PGN text. A single game is opened right away.
     pub fn import_pgn(&mut self, text: &str, cx: &mut Context<Self>) {
         let parsed = parse_pgn(text);
         let l = self.settings.lang;
@@ -274,7 +276,7 @@ impl Store {
         let mut text = String::new();
         for p in paths {
             match std::fs::read(&p) {
-                // Ältere PGN-Dateien sind oft Latin-1; Züge bleiben dabei lesbar.
+                // Older PGN files are often Latin-1; the moves stay readable.
                 Ok(b) => {
                     text.push_str(&String::from_utf8_lossy(&b));
                     text.push_str("\n\n");

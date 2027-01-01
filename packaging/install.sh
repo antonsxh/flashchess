@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installiert flashchess für den aktuellen Benutzer.
+# Installs flashchess for the current user.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 base=${XDG_DATA_HOME:-$HOME/.local/share}
@@ -10,4 +10,4 @@ chmod +x "$lib/flashchess" "$lib/stockfish"
 ln -sf "$lib/flashchess" "$HOME/.local/bin/flashchess"
 cp "$here/flashchess.png" "$base/icons/hicolor/512x512/apps/flashchess.png"
 sed "s|^Exec=flashchess|Exec=$lib/flashchess|" "$here/flashchess.desktop" > "$base/applications/flashchess.desktop"
-echo "flashchess ist installiert."
+echo "flashchess is installed."

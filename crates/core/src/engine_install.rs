@@ -1,7 +1,7 @@
-//! Findet Stockfish auf dem Rechner oder richtet die offizielle Fassung ein.
+//! Finds Stockfish on this machine or installs the official build.
 //!
-//! Der Download geschieht nur auf ausdrücklichen Wunsch und wird gegen eine
-//! fest eingebaute Prüfsumme geprüft. Danach arbeitet flashchess offline.
+//! The download only happens on explicit request and is checked against a
+//! built-in checksum. After that flashchess works offline.
 
 use std::{
     env, fs,
@@ -13,6 +13,7 @@ use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
 
 use crate::net::agent;
+use crate::tr;
 
 pub const VERSION: &str = "Stockfish 19";
 const BASE: &str = "https://github.com/official-stockfish/Stockfish/releases/download/sf_19/";
@@ -24,7 +25,7 @@ pub struct Package {
     pub size: u64,
 }
 
-/// Offizielles Paket für ein Zielsystem, Namen wie in `std::env::consts`.
+/// Official package for a target system, named as in `std::env::consts`.
 pub fn package_for(os: &str, arch: &str) -> Option<Package> {
     let (file, sha256, size) = match (os, arch) {
         ("linux", "x86_64") => (
@@ -65,7 +66,7 @@ pub fn exe_name(os: &str) -> &'static str {
     }
 }
 
-/// Sucht in dieser Reihenfolge: eigene Wahl, mitgeliefert, eingerichtet, PATH.
+/// Search order: user's choice, bundled, installed, PATH.
 pub fn locate(custom: Option<&Path>, data_dir: &Path) -> Option<PathBuf> {
     let exe = exe_name(env::consts::OS);
     let mut candidates: Vec<PathBuf> = Vec::new();
@@ -80,12 +81,12 @@ pub fn locate(custom: Option<&Path>, data_dir: &Path) -> Option<PathBuf> {
     if let Some(path) = env::var_os("PATH") {
         candidates.extend(env::split_paths(&path).map(|d| d.join(exe)));
     }
-    // Debian legt Spiele außerhalb des üblichen PATH ab.
+    // Debian puts games outside the usual PATH.
     candidates.push("/usr/games/stockfish".into());
     candidates.into_iter().find(|p| p.is_file())
 }
 
-/// Lädt, prüft und entpackt Stockfish nach `dir`.
+/// Downloads, verifies and unpacks Stockfish into `dir`.
 pub fn install(
     pkg: Package,
     os: &str,
@@ -93,20 +94,28 @@ pub fn install(
     mut progress: impl FnMut(u64, u64),
 ) -> Result<PathBuf> {
     let url = format!("{BASE}{}", pkg.file);
-    let response = agent(None)
-        .get(&url)
-        .call()
-        .context("Stockfish konnte nicht geladen werden")?;
+    let response = agent(None).get(&url).call().with_context(|| {
+        tr!(
+            "Stockfish konnte nicht geladen werden",
+            "Stockfish could not be downloaded"
+        )
+    })?;
     if !response.status().is_success() {
-        bail!("Stockfish: Server antwortet mit {}", response.status());
+        let status = response.status();
+        bail!(tr!(
+            "Stockfish: Server antwortet mit {status}",
+            "Stockfish: the server responded with {status}"
+        ));
     }
     let mut body = response.into_body();
     let mut data = Vec::with_capacity(pkg.size as usize);
-    // Etwas mehr als erwartet zulassen; falsche Größe fällt bei der Prüfsumme auf.
+    // Allow a bit more than expected; the checksum catches a wrong size.
     let mut reader = body.with_config().limit(pkg.size + 1024).reader();
     let mut chunk = vec![0; 256 * 1024];
     loop {
-        let n = reader.read(&mut chunk).context("Download abgebrochen")?;
+        let n = reader
+            .read(&mut chunk)
+            .with_context(|| tr!("Download abgebrochen", "Download interrupted"))?;
         if n == 0 {
             break;
         }
@@ -125,15 +134,16 @@ pub fn sha256_hex(data: &[u8]) -> String {
 
 pub fn install_archive(pkg: Package, os: &str, data: &[u8], dir: &Path) -> Result<PathBuf> {
     if sha256_hex(data) != pkg.sha256 {
-        bail!(
-            "Prüfsumme von {} stimmt nicht – Download verworfen",
-            pkg.file
-        );
+        let file = pkg.file;
+        bail!(tr!(
+            "Prüfsumme von {file} stimmt nicht – Download verworfen",
+            "Checksum mismatch for {file} – download discarded"
+        ));
     }
     fs::create_dir_all(dir)?;
     let target = dir.join(exe_name(os));
     let mut found = false;
-    // Lizenz und Autoren gehören zur Engine (GPLv3) und werden mit abgelegt.
+    // Licence and authors belong to the engine (GPLv3) and are stored with it.
     let mut store = |path: &Path, reader: &mut dyn Read| -> Result<()> {
         let parts: Vec<_> = path.components().collect();
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
@@ -180,7 +190,11 @@ pub fn install_archive(pkg: Package, os: &str, data: &[u8], dir: &Path) -> Resul
         }
     }
     if !found {
-        bail!("Im Archiv {} fehlt die Engine", pkg.file);
+        let file = pkg.file;
+        bail!(tr!(
+            "Im Archiv {file} fehlt die Engine",
+            "The archive {file} does not contain the engine"
+        ));
     }
     Ok(target)
 }
@@ -209,7 +223,7 @@ mod tests {
         let dir = env::temp_dir().join("flashchess-test-reject");
         let pkg = package_for("linux", "x86_64").unwrap();
         let err = install_archive(pkg, "linux", b"nope", &dir).unwrap_err();
-        assert!(err.to_string().contains("Prüfsumme"));
+        assert!(err.to_string().contains("Checksum"));
         assert!(!dir.join("stockfish").exists());
     }
 }

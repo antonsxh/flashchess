@@ -1653,6 +1653,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "shakmaty",
+ "sys-locale",
  "tar",
  "ureq",
  "zip",

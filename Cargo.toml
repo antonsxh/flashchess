@@ -18,15 +18,15 @@ sha2 = "0.10"
 ureq = "3"
 
 [workspace.lints.clippy]
-# Die Fehlertypen von shakmaty enthalten die ganze Stellung.
+# The error types of shakmaty contain the whole position.
 result_large_err = "allow"
-# `i % 2 == 0` liest sich bei Halbzügen natürlicher.
+# `i % 2 == 0` reads more naturally for plies.
 manual_is_multiple_of = "allow"
 
 [profile.dev]
 debug = "line-tables-only"
 
-# Engine-nahe Logik und das Rendering sind unoptimiert spürbar zäh.
+# Engine-related logic and rendering are noticeably slow without optimisation.
 [profile.dev.package."*"]
 opt-level = 2
 debug = false
@@ -36,8 +36,8 @@ lto = "thin"
 codegen-units = 4
 strip = true
 
-# Für die CI: schnell bauen ist dort wichtiger als schnell laufen. Nur was die
-# Tests wirklich ausbremst, wird optimiert.
+# For CI: building fast matters more there than running fast. Only what really
+# slows down the tests is optimised.
 [profile.ci]
 inherits = "dev"
 debug = false

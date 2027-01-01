@@ -15,7 +15,7 @@ env_logger = "0.11"
 flashchess-core = { path = "../core" }
 futures = "0.3"
 gpui = "0.3.0"
-# Ohne diese Features startet GPUI unter Linux ohne Fenster und unter macOS ohne Schriften.
+# Without these features GPUI starts without a window on Linux and without fonts on macOS.
 gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland", "x11"] }
 image = { version = "0.25", default-features = false }
 log = "0.4"

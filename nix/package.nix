@@ -36,7 +36,7 @@ rustPlatform.buildRustPackage {
     "--package"
     "flashchess"
   ];
-  # Die Tests laufen in der CI mit einem schnelleren Profil.
+  # The tests run in CI with a faster profile.
   doCheck = false;
 
   nativeBuildInputs = [
@@ -45,7 +45,7 @@ rustPlatform.buildRustPackage {
   ];
   buildInputs = [
     alsa-lib
-    # nixpkgs bindet aws-lc-sys an diese Bibliothek, statt sie mitzubauen.
+    # nixpkgs links aws-lc-sys against this library instead of building it.
     aws-lc
     fontconfig
     freetype
@@ -62,7 +62,7 @@ rustPlatform.buildRustPackage {
     install -Dm644 assets/icon.svg $out/share/icons/hicolor/scalable/apps/flashchess.svg
   '';
 
-  # Grafik- und Fensterbibliotheken lädt das Programm erst beim Start.
+  # The program loads graphics and windowing libraries at startup.
   postFixup = ''
     wrapProgram $out/bin/flashchess \
       --set-default FLASHCHESS_STOCKFISH ${lib.getExe stockfish} \

@@ -1,4 +1,4 @@
-//! Auswertung über alle analysierten Partien.
+//! Statistics over all analysed games.
 
 use std::{collections::HashMap, sync::Arc};
 
@@ -37,7 +37,7 @@ impl Tally {
         self.wins + self.draws + self.losses
     }
 
-    /// Punkte in Prozent.
+    /// Score in percent.
     pub fn score(&self) -> f64 {
         let n = self.games();
         if n == 0 {
@@ -57,28 +57,28 @@ pub struct Insights {
     pub reviewed: u32,
     pub by_color: [Tally; 2],
     pub by_speed: Vec<(Speed, Tally)>,
-    /// Häufigste Eröffnungsfamilien.
+    /// Most frequent opening families.
     pub openings: Vec<(String, Tally)>,
     pub phases: [Option<f64>; 3],
-    /// Reihenfolge wie [`Class::ALL`].
+    /// Order as in [`Class::ALL`].
     pub counts: [u32; 11],
     pub moves: u32,
-    /// Ernste Fehler je Phase.
+    /// Serious mistakes per phase.
     pub errors_by_phase: [u32; 3],
-    /// Partien mit klarer Gewinnstellung und wie viele davon gewonnen wurden.
+    /// Games with a clearly winning position, and how many of them were won.
     pub winning: u32,
     pub converted: u32,
-    /// Partien mit klarer Verluststellung und wie viele gerettet wurden.
+    /// Games with a clearly losing position, and how many were saved.
     pub losing: u32,
     pub saved: u32,
-    /// Ernste Fehler mit weniger als 10 % der Bedenkzeit.
+    /// Serious mistakes with less than 10 % of the time left.
     pub errors_low_time: u32,
     pub errors_with_clock: u32,
-    /// (Genauigkeit, geschätzte Stärke) in zeitlicher Reihenfolge.
+    /// (accuracy, estimated strength) in chronological order.
     pub trend: Vec<(f64, u32)>,
 }
 
-/// Eigene Farbe; bei Bot-Partien steht der Mensch als „Du“/„You“ drin.
+/// The user's colour; in bot games the human is called "Du" or "You".
 pub fn my_color(g: &Game, s: &Settings) -> Option<Color> {
     let me = |n: &str| s.is_me(n) || (g.source == Source::Bot && matches!(n, "Du" | "You"));
     if me(&g.white) {
@@ -100,7 +100,7 @@ pub fn insights(games: &[Arc<Game>], settings: &Settings) -> Insights {
     let mut speeds: HashMap<Speed, Tally> = HashMap::new();
     let mut openings: HashMap<String, Tally> = HashMap::new();
     let mut phase_sum = [(0.0, 0_u32); 3];
-    // `games` ist neueste zuerst; der Trend läuft andersherum.
+    // `games` is newest first; the trend runs the other way round.
     for g in games.iter().rev() {
         let Some(me) = my_color(g, settings) else {
             continue;
@@ -179,7 +179,7 @@ impl Insights {
         f64::from(self.counts[class as usize]) / f64::from(self.reviewed)
     }
 
-    /// Phase mit der niedrigsten Genauigkeit – dort lohnt Training am meisten.
+    /// Phase with the lowest accuracy, where training pays off most.
     pub fn weakest_phase(&self) -> Option<Phase> {
         Phase::ALL
             .into_iter()
@@ -190,7 +190,7 @@ impl Insights {
     }
 }
 
-/// Erwartete Punktzahl und Elo-Änderung für den Rechner.
+/// Expected score and Elo change for the calculator.
 pub fn elo_change(own: f64, opponent: f64, score: f64, k: f64) -> (f64, f64) {
     let expected = 1.0 / (1.0 + 10_f64.powf((opponent - own) / 400.0));
     (expected, k * (score - expected))

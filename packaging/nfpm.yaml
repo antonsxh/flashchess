@@ -1,6 +1,6 @@
-# Eine Beschreibung für .deb, .rpm und das Arch-Paket.
-# Aufruf über `cargo xtask linux-packages`, das VERSION setzt
-# und in `dist/` arbeitet.
+# One description for .deb, .rpm and the Arch package.
+# Called by `cargo xtask linux-packages`, which sets VERSION
+# and works in `dist/`.
 name: flashchess
 arch: amd64
 version: ${VERSION}
@@ -18,8 +18,8 @@ contents:
   - src: linux-root/usr
     dst: /usr
     type: tree
-# libvulkan und libEGL werden erst zur Laufzeit geladen; eine davon genügt.
-# Der Datei-Dialog kommt vom Desktop-Portal.
+# libvulkan and libEGL are only loaded at runtime; one of them is enough.
+# The file dialog comes from the desktop portal.
 overrides:
   deb:
     depends:

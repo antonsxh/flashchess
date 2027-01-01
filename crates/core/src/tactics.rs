@@ -1,4 +1,4 @@
-//! Kleine taktische Werkzeuge für Klassifizierung und Coach.
+//! Small tactical tools for classification and coach.
 
 use shakmaty::{Board, Chess, Color, Move, Position, Role, Square};
 
@@ -20,8 +20,8 @@ pub fn material(board: &Board, color: Color) -> i32 {
         + 9 * i32::from(m.queen)
 }
 
-/// Statischer Abtausch: Was gewinnt `attacker` höchstens, wenn er auf `target`
-/// zu schlagen beginnt? Fesselungen werden nicht berücksichtigt.
+/// Static exchange: what can `attacker` win at most by starting to capture
+/// on `target`? Pins are not taken into account.
 pub fn see(board: &Board, target: Square, attacker: Color) -> i32 {
     fn go(board: &mut Board, target: Square, side: Color, standing: i32) -> i32 {
         let attackers = board.attacks_to(target, side, board.occupied());
@@ -32,7 +32,7 @@ pub fn see(board: &Board, target: Square, attacker: Color) -> i32 {
         else {
             return 0;
         };
-        // Der König darf nicht in ein gedecktes Feld schlagen.
+        // The king may not capture on a defended square.
         if piece.role == Role::King {
             let mut occ = board.occupied();
             occ.discard(from);
@@ -51,8 +51,8 @@ pub fn see(board: &Board, target: Square, attacker: Color) -> i32 {
     }
 }
 
-/// Figuren von `color` (ohne Bauern und König), die der Gegner gewinnbringend
-/// schlagen kann; größter Verlust zuerst.
+/// Pieces of `color` (without pawns and king) the opponent can capture at a
+/// profit; greatest loss first.
 pub fn hanging(pos: &Chess, color: Color) -> Vec<(Square, Role, i32)> {
     let board = pos.board();
     let mut out: Vec<_> = board
@@ -67,7 +67,7 @@ pub fn hanging(pos: &Chess, color: Color) -> Vec<(Square, Role, i32)> {
             (loss > 0).then_some((s, role, loss))
         })
         .collect();
-    // Ist der Gegner am Zug, zählt nur, was er wirklich legal schlagen darf.
+    // With the opponent to move, only captures that are really legal count.
     if pos.turn() != color {
         let legal = pos.capture_moves();
         out.retain(|(s, _, _)| legal.iter().any(|m| m.to() == *s));
@@ -76,7 +76,7 @@ pub fn hanging(pos: &Chess, color: Color) -> Vec<(Square, Role, i32)> {
     out
 }
 
-/// Netto-Material, das der Ziehende mit `m` anbietet (0 = kein Opfer).
+/// Net material offered by the mover with `m` (0 = no sacrifice).
 pub fn sacrifice(before: &Chess, m: Move) -> i32 {
     let us = before.turn();
     let mut after = before.clone();
@@ -87,7 +87,7 @@ pub fn sacrifice(before: &Chess, m: Move) -> i32 {
     (offered - gained).max(0)
 }
 
-/// Gegnerische Figuren, die der Zug gleichzeitig ernsthaft angreift.
+/// Enemy pieces that the move seriously attacks at the same time.
 pub fn fork_targets(before: &Chess, m: Move) -> Vec<(Square, Role)> {
     let us = before.turn();
     let mut after = before.clone();
@@ -96,7 +96,7 @@ pub fn fork_targets(before: &Chess, m: Move) -> Vec<(Square, Role)> {
     let Some(piece) = board.piece_at(m.to()) else {
         return vec![];
     };
-    // Eine Gabel zählt nur, wenn die gabelnde Figur nicht einfach hängt.
+    // A fork only counts if the forking piece is not simply hanging.
     if see(board, m.to(), us.other()) > 0 {
         return vec![];
     }
@@ -125,10 +125,10 @@ mod tests {
 
     #[test]
     fn exchange_evaluation() {
-        // Ungedeckter Springer auf e5, Turm greift an.
+        // Undefended knight on e5, attacked by a rook.
         let p = parse_fen("4k3/8/8/4n3/8/8/8/4R1K1 w - - 0 1").unwrap();
         assert_eq!(see(p.board(), Square::E5, Color::White), 3);
-        // Vom Bauern gedeckt: Turm gegen Springer lohnt nicht.
+        // Defended by a pawn: rook for knight is not worth it.
         let p = parse_fen("4k3/8/3p4/4n3/8/8/8/4R1K1 w - - 0 1").unwrap();
         assert_eq!(see(p.board(), Square::E5, Color::White), 0);
     }
@@ -138,7 +138,7 @@ mod tests {
         let p = parse_fen("r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1").unwrap();
         let m = parse_uci(&p, "b5c7").unwrap();
         assert_eq!(fork_targets(&p, m).len(), 2);
-        // Lxh7+ opfert den Läufer für einen Bauern.
+        // Bxh7+ sacrifices the bishop for a pawn.
         let p = parse_fen("5rk1/5ppp/8/8/8/3B4/5PPP/6K1 w - - 0 1").unwrap();
         assert_eq!(sacrifice(&p, parse_uci(&p, "d3h7").unwrap()), 2);
         assert_eq!(sacrifice(&p, parse_uci(&p, "d3e4").unwrap()), 0);

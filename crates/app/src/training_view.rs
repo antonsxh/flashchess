@@ -1,4 +1,4 @@
-//! Training: Aufgaben, Tagesaufgabe, eigene Fehler, Woodpecker, Eröffnungen.
+//! Training: puzzles, daily puzzle, own mistakes, Woodpecker, openings.
 
 use std::time::{Duration, Instant};
 
@@ -39,19 +39,19 @@ enum State {
     Solved,
 }
 
-/// Eine vorgegebene Zugfolge; der Nutzer spielt jeden zweiten Zug.
+/// A given sequence of moves; the user plays every other one.
 struct Session {
     puzzle: Puzzle,
     pos: Chess,
     step: usize,
-    /// Halbzüge mit `i % 2 == parity` gehören dem Nutzer.
+    /// Plies with `i % 2 == parity` belong to the user.
     parity: usize,
     state: State,
     failed: bool,
     recorded: bool,
     hint: bool,
     started: Instant,
-    /// Nur Eröffnungen: Schlüssel und Name.
+    /// Openings only: key and name.
     line: Option<(String, String)>,
 }
 
@@ -98,7 +98,7 @@ impl TrainingView {
         })
         .detach();
         cx.observe(&store(cx), |_, _, cx| cx.notify()).detach();
-        // Die erste Aufgabe beginnt erst, wenn die Seite geöffnet wird.
+        // The first puzzle only starts once the page is opened.
         TrainingView {
             board,
             tab: Tab::Puzzles,
@@ -112,7 +112,7 @@ impl TrainingView {
         }
     }
 
-    /// Beim Betreten der Seite: eigene Fehler können neu dazugekommen sein.
+    /// On entering the page: there may be new mistakes to practise.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         if self.tab == Tab::Mistakes && self.session.is_none() {
             self.collect_mistakes(cx);
@@ -156,7 +156,7 @@ impl TrainingView {
         cx.notify();
     }
 
-    /// Nächste Aufgabe des aktuellen Bereichs.
+    /// Next puzzle of the current section.
     fn next(&mut self, cx: &mut Context<Self>) {
         let puzzle = match self.tab {
             Tab::Puzzles => Some(st(cx).training.next(self.theme, random_unit()).clone()),
@@ -217,7 +217,7 @@ impl TrainingView {
         self.advance(Duration::from_millis(600), cx);
     }
 
-    /// Spielt gegnerische Züge oder gibt dem Nutzer das Brett.
+    /// Plays the opponent's moves or hands the board to the user.
     fn advance(&mut self, delay: Duration, cx: &mut Context<Self>) {
         let Some(s) = &self.session else { return };
         if s.step >= s.puzzle.moves.len() {
@@ -276,7 +276,7 @@ impl TrainingView {
         let Some(expected) = s.puzzle.moves.get(s.step).cloned() else {
             return;
         };
-        // Bei Mattaufgaben zählt jedes Matt, nicht nur das in der Lösung.
+        // In mate puzzles every mate counts, not just the one in the solution.
         let mates = s.line.is_none()
             && parse_uci(&s.pos, uci).is_ok_and(|m| {
                 let mut after = s.pos.clone();
@@ -310,7 +310,7 @@ impl TrainingView {
         cx.notify();
     }
 
-    /// Gewertet wird nur der erste Ausgang: Fehler oder fehlerfreie Lösung.
+    /// Only the first outcome is rated: a mistake or a flawless solution.
     fn record(&mut self, ok: bool, cx: &mut Context<Self>) {
         let tab = self.tab;
         let Some(s) = &mut self.session else { return };
@@ -727,7 +727,7 @@ impl TrainingView {
         let side = self.side;
         let key = |i: usize| format!("{}:{}", side.char(), book().openings[i].ucis.join(" "));
         let lines = &st(cx).training.lines;
-        // Ohne Suche stehen fällige Wiederholungen oben.
+        // Without a search, due repetitions are at the top.
         let mut hits = book().search(&query, 5);
         if query.trim().is_empty() {
             hits = book().popular(5);

@@ -1,4 +1,4 @@
-//! Training: Lichess-Aufgaben (CC0), eigene Fehler, Woodpecker, Eröffnungen.
+//! Training: Lichess puzzles (CC0), own mistakes, Woodpecker, openings.
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -20,8 +20,8 @@ const DATA: &str = include_str!("../data/puzzles.csv");
 pub struct Puzzle {
     pub id: String,
     pub fen: String,
-    /// UCI-Züge; der erste gehört dem Gegner und führt zur Aufgabenstellung.
-    /// Ausnahme: `prelude == false`, dann beginnt sofort die Lösung.
+    /// UCI moves; the first is the opponent's and leads to the puzzle position.
+    /// Exception: with `prelude == false` the solution starts right away.
     pub moves: Vec<String>,
     pub prelude: bool,
     pub rating: u32,
@@ -34,7 +34,7 @@ macro_rules! themes {
         pub enum Theme { $($id),* }
         impl Theme {
             pub const ALL: &'static [Theme] = &[$(Theme::$id),*];
-            /// Schlüssel im Lichess-Datensatz.
+            /// Key in the Lichess dataset.
             pub fn key(self) -> &'static str { match self { $(Theme::$id => $key),* } }
             pub fn name(self, l: Lang) -> &'static str {
                 match self { $(Theme::$id => l.t($de, $en)),* }
@@ -76,7 +76,7 @@ static BY_ID: LazyLock<HashMap<&'static str, usize>> = LazyLock::new(|| {
         .collect()
 });
 
-/// Format: `id,fen,züge,wertung,themen` – siehe `cargo xtask puzzles`.
+/// Format: `id,fen,moves,rating,themes`, see `cargo xtask puzzles`.
 fn parse_line(line: &str) -> Option<Puzzle> {
     let mut c = line.split(',');
     let (id, fen, moves, rating, themes) = (c.next()?, c.next()?, c.next()?, c.next()?, c.next()?);
@@ -98,7 +98,7 @@ pub fn by_id(id: &str) -> Option<&'static Puzzle> {
     BY_ID.get(id).map(|&i| &all()[i])
 }
 
-/// Für jeden Tag dieselbe Aufgabe, auf jedem Rechner.
+/// The same puzzle for a given day on every machine.
 pub fn daily(day: i64) -> &'static Puzzle {
     let pool: Vec<&Puzzle> = all()
         .iter()
@@ -108,7 +108,7 @@ pub fn daily(day: i64) -> &'static Puzzle {
     pool[i % pool.len()]
 }
 
-/// Aufgaben aus Fehlern in analysierten Partien.
+/// Puzzles from mistakes in analysed games.
 pub fn from_game(game: &Game, side: Option<Color>) -> Vec<Puzzle> {
     let Some(review) = &game.review else {
         return vec![];
@@ -118,7 +118,7 @@ pub fn from_game(game: &Game, side: Option<Color>) -> Vec<Puzzle> {
     for (i, m) in review.moves.iter().enumerate() {
         let Some(pos) = positions.get(i) else { break };
         let turn = shakmaty::Position::turn(pos);
-        // Nur Stellungen mit einer klaren Lösung taugen als Aufgabe.
+        // Only positions with one clear solution work as a puzzle.
         if !m.class.is_serious() || m.gap < 8.0 || side.is_some_and(|s| s != turn) {
             continue;
         }
@@ -153,7 +153,7 @@ pub struct Cycle {
     pub seconds: u32,
 }
 
-/// Woodpecker-Methode: denselben Satz immer wieder lösen, jedes Mal schneller.
+/// Woodpecker method: solve the same set over and over, faster each time.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Woodpecker {
     pub theme: Option<Theme>,
@@ -171,7 +171,7 @@ impl Woodpecker {
             .collect();
         pool.sort_by_key(|p| p.rating.abs_diff(rating));
         pool.truncate(size);
-        // Leicht beginnen und steigern.
+        // Start easy and build up.
         pool.sort_by_key(|p| p.rating);
         let ids: Vec<String> = pool.iter().map(|p| p.id.clone()).collect();
         Woodpecker {
@@ -191,7 +191,7 @@ impl Woodpecker {
         by_id(self.ids.get(self.index)?)
     }
 
-    /// `true`, wenn damit ein Durchgang abgeschlossen ist.
+    /// `true` if this completes a cycle.
     pub fn record(&mut self, correct: bool, seconds: u32) -> bool {
         self.current.correct += u32::from(correct);
         self.current.seconds += seconds;
@@ -213,7 +213,7 @@ impl Woodpecker {
     }
 }
 
-/// Lernstand einer Eröffnungsvariante (Leitner-Kästen).
+/// Learning progress of an opening line (Leitner boxes).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct LineProgress {
     pub level: u8,
@@ -232,7 +232,7 @@ pub struct Training {
     pub last_day: i64,
     pub daily_done: i64,
     pub woodpecker: Option<Woodpecker>,
-    /// Schlüssel: Zugfolge der Variante in UCI.
+    /// Key: the line's moves in UCI.
     pub lines: BTreeMap<String, LineProgress>,
 }
 
@@ -263,7 +263,7 @@ pub fn today() -> i64 {
 }
 
 impl Training {
-    /// Tagesserie: jeder Tag mit mindestens einer Übung zählt.
+    /// Daily streak: every day with at least one exercise counts.
     pub fn touch(&mut self, day: i64) {
         if day == self.last_day {
             return;
@@ -276,7 +276,7 @@ impl Training {
         self.last_day = day;
     }
 
-    /// Serie inklusive heute; verfällt, wenn gestern nichts passiert ist.
+    /// Streak including today; expires if nothing happened yesterday.
     pub fn current_streak(&self, day: i64) -> u32 {
         if day - self.last_day <= 1 {
             self.streak
@@ -285,7 +285,7 @@ impl Training {
         }
     }
 
-    /// Elo-Update; eigene Fehler zählen nicht in die Wertung.
+    /// Elo update; own mistakes do not count towards the rating.
     pub fn record(&mut self, p: &Puzzle, correct: bool, rated: bool, day: i64) {
         self.touch(day);
         self.attempts += 1;
@@ -301,7 +301,7 @@ impl Training {
         }
     }
 
-    /// Nächste ungelöste Aufgabe nahe der eigenen Wertung.
+    /// Next unsolved puzzle close to the user's rating.
     pub fn next(&self, theme: Option<Theme>, random: f64) -> &'static Puzzle {
         let mut pool: Vec<&'static Puzzle> = all()
             .iter()

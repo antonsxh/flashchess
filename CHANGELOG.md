@@ -1,19 +1,22 @@
-# Änderungen
+# Changelog
 
-## Unveröffentlicht
+## Unreleased
 
-- „Nächster Schlüsselmoment“ (Taste N, zurück mit Umschalt+N) springt im Review zum nächsten Fehler oder Glanzzug
-- Der Verlaufsgraph markiert alle Schlüsselmomente; in der Kurzliste verdrängen großartige Züge keine Fehler mehr
+- "Next key moment" (N, back with Shift+N) jumps to the next mistake or great move in a review
+- The evaluation graph marks every key moment; great moves no longer push mistakes out of the short list
+- Error messages are available in English, too
+- New installations start in German on German systems and in English everywhere else
+- Repository, documentation and build pipeline are now in English
 
 ## 0.1.0
 
-Erste Veröffentlichung.
+First release.
 
-- Partien laden über Chess.com- und Lichess-Namen, Lichess-Link, PGN und FEN
-- Partie-Review mit Stockfish 19: elf Zugklassen, Genauigkeit, geschätzte Spielstärke, Verlaufsgraph, Coach-Texte und „Fehler wiederholen“
-- Analysebrett mit Live-Engine, Varianten, Drohungsanzeige und Eröffnungs-Explorer
-- Training: 4.901 Aufgaben, Tagesaufgabe, eigene Fehler, Woodpecker-Sätze und Eröffnungstrainer
-- Acht Bots von 400 bis zur vollen Stockfish-Stärke
-- Statistik über alle eigenen Partien, Brett-Editor, Schachuhr und Elo-Rechner
-- Export als PGN, PNG und GIF
-- Deutsch und Englisch, helles und dunkles Design
+- Load games by Chess.com and Lichess name, Lichess link, PGN and FEN
+- Game review with Stockfish 19: eleven move classes, accuracy, estimated playing strength, evaluation graph, coach texts and "Retry mistakes"
+- Analysis board with live engine, variations, threat display and opening explorer
+- Training: 4,901 puzzles, daily puzzle, your own mistakes, Woodpecker sets and opening trainer
+- Eight bots from 400 to full Stockfish strength
+- Statistics over all your games, board editor, chess clock and Elo calculator
+- Export as PGN, PNG and GIF
+- English and German, light and dark theme

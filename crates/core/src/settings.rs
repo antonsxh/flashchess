@@ -1,4 +1,4 @@
-//! Einstellungen und Speicherorte.
+//! Settings and storage locations.
 
 use std::{
     fs,
@@ -11,6 +11,7 @@ use directories::ProjectDirs;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::lang::Lang;
+use crate::tr;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BoardTheme {
@@ -30,7 +31,7 @@ impl BoardTheme {
         BoardTheme::Slate,
     ];
 
-    /// (helles Feld, dunkles Feld)
+    /// (light square, dark square)
     pub fn colors(self) -> (u32, u32) {
         match self {
             BoardTheme::Flash => (0xe9e6f5, 0x7d72b8),
@@ -71,7 +72,7 @@ impl PieceSet {
     }
 }
 
-/// Namen der Zugklassen.
+/// Names of the move classes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Naming {
     Classic,
@@ -102,7 +103,7 @@ pub struct Settings {
     pub hash_mb: u32,
 }
 
-/// Lässt dem Rest des Systems etwas Luft.
+/// Leaves the rest of the system some headroom.
 fn default_workers() -> usize {
     let cores = thread::available_parallelism().map_or(2, |n| n.get());
     (cores * 3 / 4).clamp(1, 8)
@@ -111,7 +112,7 @@ fn default_workers() -> usize {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            lang: Lang::De,
+            lang: Lang::system(),
             dark: true,
             board: BoardTheme::Flash,
             pieces: PieceSet::Cburnett,
@@ -141,7 +142,7 @@ impl Settings {
     }
 }
 
-/// `FLASHCHESS_DATA` erlaubt portable Installationen und getrennte Testdaten.
+/// `FLASHCHESS_DATA` allows portable installs and separate test data.
 pub fn data_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("FLASHCHESS_DATA") {
         return dir.into();
@@ -152,7 +153,7 @@ pub fn data_dir() -> PathBuf {
     )
 }
 
-/// Heutiges Datum im PGN-Format.
+/// Today's date in PGN format.
 pub fn today_string() -> String {
     jiff::Zoned::now().strftime("%Y.%m.%d").to_string()
 }
@@ -161,19 +162,19 @@ pub fn now_string() -> String {
     jiff::Zoned::now().strftime("%H:%M:%S").to_string()
 }
 
-/// Fehlende Datei ergibt den Standard. Eine unlesbare Datei wird beiseitegelegt
-/// statt überschrieben, damit keine Nutzerdaten verloren gehen.
+/// A missing file yields the default. An unreadable file is set aside instead
+/// of being overwritten, so that no user data is lost.
 pub fn load_json<T: DeserializeOwned + Default>(path: &Path) -> T {
     let Ok(bytes) = fs::read(path) else {
         return T::default();
     };
     serde_json::from_slice(&bytes).unwrap_or_else(|_| {
-        let _ = fs::rename(path, path.with_extension("defekt.json"));
+        let _ = fs::rename(path, path.with_extension("broken.json"));
         T::default()
     })
 }
 
-/// Schreibt erst daneben und tauscht dann aus.
+/// Writes next to the file first, then swaps.
 pub fn save_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
@@ -181,5 +182,8 @@ pub fn save_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     let tmp = path.with_extension("tmp");
     fs::write(&tmp, serde_json::to_vec(value)?)
         .and_then(|()| fs::rename(&tmp, path))
-        .with_context(|| format!("{} ist nicht beschreibbar", path.display()))
+        .with_context(|| {
+            let path = path.display();
+            tr!("{path} ist nicht beschreibbar", "{path} is not writable")
+        })
 }

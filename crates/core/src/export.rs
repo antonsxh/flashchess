@@ -1,4 +1,4 @@
-//! Brett als PNG und ganze Partien als animiertes GIF.
+//! The board as PNG and whole games as animated GIF.
 
 use std::{fmt::Write as _, io::Cursor, sync::Arc};
 
@@ -13,6 +13,7 @@ use shakmaty::{Chess, Color, Position, Role, Square};
 use crate::{
     game::{Game, parse_uci},
     settings::{BoardTheme, PieceSet},
+    tr,
 };
 
 macro_rules! piece_set {
@@ -58,7 +59,7 @@ macro_rules! piece_set {
     };
 }
 
-/// SVG-Quelltext einer Figur.
+/// SVG source of a piece.
 pub fn piece_svg(set: PieceSet, color: Color, role: Role) -> &'static str {
     match set {
         PieceSet::Cburnett => piece_set!("cburnett", role, color),
@@ -85,7 +86,7 @@ fn escape(s: &str) -> String {
         .replace('>', "&gt;")
 }
 
-/// Feld in Bildkoordinaten (Spalte, Zeile) – auch die Oberfläche nutzt das.
+/// Square in image coordinates (column, row); the UI uses this too.
 pub fn cell(sq: Square, flipped: bool) -> (u32, u32) {
     let (f, r) = (sq.file().to_u32(), sq.rank().to_u32());
     if flipped { (7 - f, r) } else { (f, 7 - r) }
@@ -184,7 +185,8 @@ fn render(svg: &str, opt: &usvg::Options, scale: f32) -> Result<tiny_skia::Pixma
         (size.width() * scale) as u32,
         (size.height() * scale) as u32,
     );
-    let mut map = tiny_skia::Pixmap::new(w, h).context("Bildgröße ungültig")?;
+    let mut map = tiny_skia::Pixmap::new(w, h)
+        .with_context(|| tr!("Bildgröße ungültig", "Invalid image size"))?;
     resvg::render(
         &tree,
         tiny_skia::Transform::from_scale(scale, scale),
@@ -193,19 +195,20 @@ fn render(svg: &str, opt: &usvg::Options, scale: f32) -> Result<tiny_skia::Pixma
     Ok(map)
 }
 
-/// Rendert beliebiges SVG zu PNG; genutzt für das App-Icon.
+/// Renders any SVG to PNG; used for the app icon.
 pub fn svg_to_png(svg: &str, width: u32) -> Result<Vec<u8>> {
     let opt = options();
     let size = usvg::Tree::from_str(svg, &opt)?.size();
     Ok(render(svg, &opt, width as f32 / size.width())?.encode_png()?)
 }
 
-/// SVG als RGBA ohne vormultipliziertes Alpha, `px`×`px` groß.
+/// SVG as RGBA without premultiplied alpha, `px`×`px` in size.
 pub fn svg_rgba(svg: &str, px: u32) -> Result<Vec<u8>> {
-    // Ohne Schriften, damit auch viele kleine Bilder sofort fertig sind.
+    // No fonts, so that even many small images are ready instantly.
     let opt = usvg::Options::default();
     let size = usvg::Tree::from_str(svg, &opt)?.size();
-    let mut map = tiny_skia::Pixmap::new(px, px).context("Bildgröße ungültig")?;
+    let mut map = tiny_skia::Pixmap::new(px, px)
+        .with_context(|| tr!("Bildgröße ungültig", "Invalid image size"))?;
     let scale =
         tiny_skia::Transform::from_scale(px as f32 / size.width(), px as f32 / size.height());
     resvg::render(&usvg::Tree::from_str(svg, &opt)?, scale, &mut map.as_mut());
@@ -246,7 +249,7 @@ pub fn game_gif(game: &Game, look: Look) -> Result<Vec<u8>> {
                 1.0,
             )?;
             let img = RgbaImage::from_raw(map.width(), map.height(), map.data().to_vec())
-                .context("Bildpuffer ungültig")?;
+                .with_context(|| tr!("Bildpuffer ungültig", "Invalid image buffer"))?;
             enc.encode_frame(Frame::from_parts(
                 img,
                 0,
@@ -288,7 +291,7 @@ mod tests {
         let png = board_png(&Chess::default(), Some("e2e4"), LOOK).unwrap();
         let img = image::load_from_memory(&png).unwrap().to_rgba8();
         assert_eq!(img.dimensions(), (960, 960));
-        // a8: schwarzer Turm auf hellem Feld – in der Mitte muss es dunkel sein.
+        // a8: black rook on a light square, so the centre has to be dark.
         let center = img.get_pixel(60, 66).0;
         assert!(center[0] < 120, "{center:?}");
     }

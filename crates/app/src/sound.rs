@@ -1,4 +1,4 @@
-//! Zuggeräusche, vollständig zur Laufzeit erzeugt – keine Audiodateien.
+//! Move sounds, generated entirely at runtime; no audio files.
 
 use std::{
     num::NonZero,
@@ -18,7 +18,7 @@ pub enum Sound {
     End,
 }
 
-/// Das Audiogerät lebt in einem eigenen Thread. Fehlt es, bleibt die App stumm.
+/// The audio device lives on its own thread. Without one the app stays silent.
 pub struct Sounds {
     tx: Sender<Sound>,
 }
@@ -29,7 +29,7 @@ impl Sounds {
     pub fn new() -> Sounds {
         let (tx, rx) = mpsc::channel::<Sound>();
         thread::spawn(move || {
-            // Erst beim ersten Ton öffnen: blockiert den Start nicht.
+            // Open on the first sound only, so that startup is not blocked.
             let Ok(first) = rx.recv() else { return };
             let Ok(mut sink) = DeviceSinkBuilder::open_default_sink() else {
                 return;
@@ -69,7 +69,7 @@ fn samples(seconds: f32) -> impl Iterator<Item = f32> {
     (0..(seconds * RATE as f32) as u32).map(|i| i as f32 / RATE as f32)
 }
 
-/// Kurzer Holzklang: schnell abklingender Ton mit etwas Rauschen im Anschlag.
+/// Short wooden sound: a quickly decaying tone with some noise in the attack.
 fn wood(freq: f32, len: f32, gain: f32) -> Vec<f32> {
     let mut seed = 0x2545_F491_u32;
     samples(len)

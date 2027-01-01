@@ -1,7 +1,7 @@
-//! Spielpartner unterschiedlicher Stärke.
+//! Opponents of different strength.
 //!
-//! Ab 1320 drosselt Stockfish sich selbst. Darunter wählt flashchess aus flach
-//! berechneten Zügen zufällig aus – je schwächer der Bot, desto großzügiger.
+//! From 1320 up Stockfish limits itself. Below that flashchess picks randomly
+//! from shallowly searched moves: the weaker the bot, the more generously.
 
 use std::{
     collections::hash_map::RandomState,
@@ -17,6 +17,7 @@ use crate::{
     engine::{Engine, Limit, Strength},
     game::uci_of,
     lang::Lang,
+    tr,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -106,11 +107,11 @@ pub fn choose_move(
         return engine
             .analyse(pos, limit, 1, cancel)?
             .1
-            .context("Engine lieferte keinen Zug");
+            .with_context(|| tr!("Engine lieferte keinen Zug", "The engine returned no move"));
     }
     engine.set_strength(Strength::Full)?;
     let legal = pos.legal_moves();
-    // Der schwächste Bot zieht gelegentlich völlig planlos.
+    // The weakest bot occasionally moves without any plan at all.
     let chaos = (f64::from(900_u32.saturating_sub(elo)) / 900.0) * 0.25;
     if random_unit() < chaos {
         let i = (random_unit() * legal.len() as f64) as usize;
@@ -120,7 +121,8 @@ pub fn choose_move(
     let (a, best) = engine.analyse(pos, Limit::Depth(depth), legal.len() as u32, cancel)?;
     let us = pos.turn();
     let Some(top) = a.lines.first().map(|l| l.score.win_percent_for(us)) else {
-        return best.context("Engine lieferte keinen Zug");
+        return best
+            .with_context(|| tr!("Engine lieferte keinen Zug", "The engine returned no move"));
     };
     let temperature = (22.0 - f64::from(elo) / 65.0).max(2.5);
     let weights: Vec<f64> = a

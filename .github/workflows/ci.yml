@@ -4,17 +4,17 @@ on:
   push:
     branches: [main]
     paths-ignore: ["**.md", "docs/**"]
-  # Ohne Pfadfilter: „CI bestanden“ ist Pflicht für main und muss deshalb bei
-  # jedem PR laufen. Reine Doku-Änderungen überspringen nur die Builds.
+  # No path filter: "CI passed" is required for main and therefore has to run on
+  # every PR. Documentation-only changes merely skip the builds.
   pull_request:
-  # Die Release-Pipeline prüft damit genau den getaggten Stand.
+  # Lets the release pipeline check exactly the tagged commit.
   workflow_call:
 
 permissions:
   contents: read
 
-# Neue Commits brechen überholte Läufe ab; auf main läuft jeder zu Ende,
-# damit der Cache geschrieben wird.
+# New commits cancel outdated runs; on main every run finishes so that the
+# cache gets written.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -24,7 +24,7 @@ env:
 
 jobs:
   changes:
-    name: Änderungen
+    name: Changes
     runs-on: ubuntu-slim
     timeout-minutes: 5
     outputs:
@@ -33,7 +33,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # Bei PRs ist HEAD der Merge-Commit, HEAD^1 der Stand von main.
+          # On PRs HEAD is the merge commit and HEAD^1 is the base branch.
           fetch-depth: 2
       - id: diff
         env:
@@ -46,7 +46,7 @@ jobs:
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
 
   lint:
-    name: Format und Clippy
+    name: Format and Clippy
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
@@ -55,7 +55,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Vor dem Setup: Formatfehler fallen so nach Sekunden auf.
+      # Before the setup, so that formatting errors show up within seconds.
       - run: cargo fmt --all --check
       - uses: ./.github/actions/setup
         with:
@@ -85,28 +85,28 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           cache-key: test
-      # Ein Aufruf für Programme und Tests: Abhängigkeiten bauen nur einmal.
-      - name: Bauen
+      # One call for programs and tests: dependencies are only built once.
+      - name: Build
         run: cargo build --workspace --all-targets --profile ci --locked
-      # Bewusst ohne Cache: der Download dauert nur Sekunden.
-      - name: Stockfish laden
+      # Deliberately not cached: the download only takes seconds.
+      - name: Download Stockfish
         run: echo "FLASHCHESS_STOCKFISH=$(./target/ci/xtask engine)" >> "$GITHUB_ENV"
       - name: Tests
         run: cargo test --workspace --profile ci --locked
-      - name: App starten
+      - name: Start the app
         env:
           FLASHCHESS_DATA: ${{ runner.temp }}/flashchess
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} ./target/ci/flashchess --self-test
 
-  # Ein fester Name für die Schutzregel, unabhängig von der Matrix.
+  # A fixed name for the branch rule, independent of the matrix.
   passed:
-    name: CI bestanden
+    name: CI passed
     needs: [changes, lint, test]
     if: always()
     runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
-      - name: Ergebnisse prüfen
+      - name: Check results
         env:
           FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
         run: test "$FAILED" = false

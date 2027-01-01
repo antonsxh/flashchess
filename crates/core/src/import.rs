@@ -1,5 +1,5 @@
-//! Partien über die öffentlichen Schnittstellen von Chess.com und Lichess laden.
-//! Das ist neben der Engine-Einrichtung der einzige Netzwerkzugriff der App.
+//! Loads games through the public APIs of Chess.com and Lichess.
+//! Besides the engine setup this is the app's only network access.
 
 use std::time::Duration;
 
@@ -9,6 +9,7 @@ use serde::Deserialize;
 use crate::{
     game::{Game, Source, parse_pgn},
     net::agent,
+    tr,
 };
 
 const LIMIT: u64 = 64 * 1024 * 1024;
@@ -19,16 +20,25 @@ fn get(url: &str, accept: &str) -> Result<String> {
         .get(url)
         .header("Accept", accept)
         .call()
-        .context("Keine Verbindung zum Server")?;
+        .with_context(|| tr!("Keine Verbindung zum Server", "No connection to the server"))?;
     match res.status().as_u16() {
         200 => Ok(res.body_mut().with_config().limit(LIMIT).read_to_string()?),
-        404 => bail!("Nicht gefunden – stimmt der Name?"),
-        429 => bail!("Zu viele Anfragen – bitte in einer Minute erneut versuchen"),
-        s => bail!("Server antwortet mit Status {s}"),
+        404 => bail!(tr!(
+            "Nicht gefunden – stimmt der Name?",
+            "Not found – is the name correct?"
+        )),
+        429 => bail!(tr!(
+            "Zu viele Anfragen – bitte in einer Minute erneut versuchen",
+            "Too many requests – please try again in a minute"
+        )),
+        s => bail!(tr!(
+            "Server antwortet mit Status {s}",
+            "The server responded with status {s}"
+        )),
     }
 }
 
-/// Nutzernamen landen in der URL und dürfen nur aus harmlosen Zeichen bestehen.
+/// User names end up in the URL and may only contain harmless characters.
 fn check_user(user: &str) -> Result<&str> {
     let user = user.trim();
     let ok = (2..=40).contains(&user.len())
@@ -36,7 +46,10 @@ fn check_user(user: &str) -> Result<&str> {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
     if !ok {
-        bail!("„{user}“ ist kein gültiger Benutzername");
+        bail!(tr!(
+            "„{user}“ ist kein gültiger Benutzername",
+            "“{user}” is not a valid user name"
+        ));
     }
     Ok(user)
 }
@@ -59,7 +72,7 @@ struct ChessComGame {
     rules: String,
 }
 
-/// Die neuesten `max` Standardpartien eines Chess.com-Kontos.
+/// The latest `max` standard games of a Chess.com account.
 pub fn chesscom(user: &str, max: usize) -> Result<Vec<Game>> {
     let user = check_user(user)?.to_lowercase();
     let base = format!("https://api.chess.com/pub/player/{user}/games/");
@@ -67,7 +80,7 @@ pub fn chesscom(user: &str, max: usize) -> Result<Vec<Game>> {
         serde_json::from_str(&get(&format!("{base}archives"), "application/json")?)?;
     let mut out = Vec::new();
     for url in list.archives.iter().rev() {
-        // Nur URLs verfolgen, die wirklich zu diesem Konto gehören.
+        // Only follow URLs that really belong to this account.
         if !url.to_lowercase().starts_with(&base) {
             continue;
         }
@@ -85,7 +98,7 @@ pub fn chesscom(user: &str, max: usize) -> Result<Vec<Game>> {
     Ok(out)
 }
 
-/// Die neuesten `max` Standardpartien eines Lichess-Kontos.
+/// The latest `max` standard games of a Lichess account.
 pub fn lichess(user: &str, max: usize) -> Result<Vec<Game>> {
     let user = check_user(user)?;
     let url = format!(
@@ -103,17 +116,23 @@ fn tag_lichess(pgn: &str) -> Vec<Game> {
     games
 }
 
-/// Einzelne Partie über ihren Lichess-Link.
+/// A single game by its Lichess link.
 pub fn from_link(link: &str) -> Result<Vec<Game>> {
     let rest = link
         .trim()
         .trim_start_matches("https://")
         .trim_start_matches("http://");
     if rest.contains("chess.com/") {
-        bail!("Chess.com gibt einzelne Partien nicht frei – bitte über den Benutzernamen laden");
+        bail!(tr!(
+            "Chess.com gibt einzelne Partien nicht frei – bitte über den Benutzernamen laden",
+            "Chess.com does not share single games – please load them by user name"
+        ));
     }
     let Some(id) = lichess_id(rest) else {
-        bail!("Kein Link zu einer Lichess-Partie");
+        bail!(tr!(
+            "Kein Link zu einer Lichess-Partie",
+            "Not a link to a Lichess game"
+        ));
     };
     let url = format!("https://lichess.org/game/export/{id}?clocks=true&evals=false");
     Ok(tag_lichess(&get(&url, "application/x-chess-pgn")?))

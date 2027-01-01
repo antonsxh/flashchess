@@ -1,4 +1,4 @@
-//! Bettet alle Icons ein, damit das Programm ohne Begleitdateien läuft.
+//! Embeds all icons so that the program runs without extra files.
 
 use std::{env, fmt::Write, fs, path::Path};
 

@@ -1,11 +1,11 @@
-//! Entwicklerwerkzeuge: `cargo xtask <befehl>`.
+//! Developer tools: `cargo xtask <command>`.
 //!
-//! - `engine [os] [arch] [ziel]`: lädt Stockfish für ein Zielsystem
-//! - `puzzles <datei.csv.zst>`: baut `crates/core/data/puzzles.csv` neu
-//! - `icons`: rendert das App-Icon in alle Größen
-//! - `package [--prebuilt]`: baut ein fertiges Paket unter `dist/`, auf Wunsch
-//!   aus dem vorhandenen Release-Build
-//! - `linux-packages`: macht daraus .deb, .rpm, Arch-Paket und AppImage
+//! - `engine [os] [arch] [dir]`: downloads Stockfish for a target system
+//! - `puzzles <file.csv.zst>`: rebuilds `crates/core/data/puzzles.csv`
+//! - `icons`: renders the app icon in all sizes
+//! - `package [--prebuilt]`: builds a finished package in `dist/`, optionally
+//!   from the existing release build
+//! - `linux-packages`: turns it into .deb, .rpm, an Arch package and an AppImage
 
 use std::{
     collections::HashMap,
@@ -23,7 +23,7 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .canonicalize()
-        .expect("Projektordner")
+        .expect("project directory")
 }
 
 fn main() -> Result<()> {
@@ -41,12 +41,12 @@ fn main() -> Result<()> {
             Ok(())
         }
         Some("puzzles") => puzzles(Path::new(
-            arg(1).context("Pfad zu lichess_db_puzzle.csv.zst fehlt")?,
+            arg(1).context("missing path to lichess_db_puzzle.csv.zst")?,
         )),
         Some("icons") => icons(),
         Some("package") => package(arg(1) == Some("--prebuilt")),
         Some("linux-packages") => linux_packages(),
-        _ => bail!("Befehle: engine, puzzles, icons, package, linux-packages"),
+        _ => bail!("Commands: engine, puzzles, icons, package, linux-packages"),
     }
 }
 
@@ -56,7 +56,7 @@ fn engine(os: &str, arch: &str, dir: &Path) -> Result<PathBuf> {
         return Ok(target);
     }
     let pkg =
-        engine_install::package_for(os, arch).context("Kein Stockfish-Paket für dieses System")?;
+        engine_install::package_for(os, arch).context("no Stockfish package for this system")?;
     let mut shown = 0;
     engine_install::install(pkg, os, dir, |done, total| {
         let pct = done * 100 / total;
@@ -109,7 +109,7 @@ impl Read for Frames<'_> {
     }
 }
 
-/// Wählt beliebte, gut getestete Aufgaben gleichmäßig über Motive und Stärken.
+/// Picks popular, well-tested puzzles evenly across themes and ratings.
 fn puzzles(source: &Path) -> Result<()> {
     const PER_BUCKET: usize = 55;
     let mut source = BufReader::new(File::open(source)?);
@@ -120,7 +120,7 @@ fn puzzles(source: &Path) -> Result<()> {
         buffer: Vec::new(),
         pos: 0,
     };
-    // Eine abgeschnittene Datei endet mit einem Fehler; bis dahin ist alles gültig.
+    // A truncated file ends with an error; everything up to there is valid.
     for line in BufReader::new(&mut text)
         .lines()
         .skip(1)
@@ -148,7 +148,7 @@ fn puzzles(source: &Path) -> Result<()> {
         let rating = num(rating) as u32;
         let band = (rating / 300).clamp(2, 8);
         let themes: Vec<Theme> = themes.split(' ').filter_map(Theme::from_key).collect();
-        // Aufnehmen, solange mindestens ein Motiv in dieser Stärke noch fehlt.
+        // Take it as long as at least one theme is still short at this rating.
         let wanted = themes
             .iter()
             .any(|t| buckets.get(&(*t, band)).copied().unwrap_or(0) < PER_BUCKET);
@@ -170,7 +170,7 @@ fn puzzles(source: &Path) -> Result<()> {
     for (_, line) in &picked {
         writeln!(out, "{line}")?;
     }
-    println!("{} Aufgaben → {}", picked.len(), path.display());
+    println!("{} puzzles → {}", picked.len(), path.display());
     Ok(())
 }
 
@@ -192,7 +192,7 @@ fn icons() -> Result<()> {
     Ok(())
 }
 
-/// ICO mit eingebetteten PNGs (ab Windows Vista).
+/// ICO with embedded PNGs (Windows Vista and later).
 fn ico(pngs: &[(u32, Vec<u8>)]) -> Vec<u8> {
     let pngs: Vec<_> = pngs.iter().filter(|(s, _)| *s <= 256).collect();
     let mut out = vec![0, 0, 1, 0, pngs.len() as u8, 0];
@@ -231,7 +231,7 @@ fn icns(pngs: &[(u32, Vec<u8>)]) -> Vec<u8> {
     out
 }
 
-/// Baut für das laufende System: Programm, Engine, Icons und Lizenzen.
+/// Builds for the running system: program, engine, icons and licences.
 fn package(prebuilt: bool) -> Result<()> {
     let root = root();
     let (os, arch) = (env::consts::OS, env::consts::ARCH);
@@ -284,7 +284,7 @@ fn package(prebuilt: bool) -> Result<()> {
         "crates/app/assets/lucide-LICENSE.txt",
     ] {
         let source = root.join(f);
-        let name = source.file_name().context("Dateiname")?;
+        let name = source.file_name().context("file name")?;
         fs::copy(&source, extra.join(name))?;
     }
     if os == "linux" {
@@ -298,21 +298,21 @@ fn package(prebuilt: bool) -> Result<()> {
         run(Command::new("chmod").arg("+x").arg(&script))?;
     }
     if os == "macos" {
-        // Ad-hoc-Signatur: Apple-Prozessoren starten unsignierte Pakete nicht.
-        // Stockfish selbst bleibt unverändert: Der Intel-Teil der Datei liest
-        // Daten aus dem ARM-Teil, und neues Signieren verschiebt beide.
+        // Ad-hoc signature: Apple silicon refuses to start unsigned bundles.
+        // Stockfish itself stays untouched: the Intel part of the file reads data
+        // from the ARM part, and signing it again would shift both.
         run(Command::new("codesign")
             .args(["--force", "--sign", "-"])
             .arg(out.join("flashchess.app")))?;
     }
-    println!("Paket → {}", out.display());
+    println!("Package → {}", out.display());
     Ok(())
 }
 
 fn run(cmd: &mut Command) -> Result<()> {
     let status = cmd.status().with_context(|| format!("{cmd:?}"))?;
     if !status.success() {
-        bail!("Fehlgeschlagen: {cmd:?}");
+        bail!("Failed: {cmd:?}");
     }
     Ok(())
 }
@@ -336,7 +336,7 @@ const DESKTOP: &str = include_str!("../../packaging/flashchess.desktop");
 const INSTALL_SH: &str = include_str!("../../packaging/install.sh");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Fremdes Werkzeug mit fester Version und Prüfsumme.
+/// Third-party tool with a pinned version and checksum.
 struct Tool {
     url: &'static str,
     sha256: &'static str,
@@ -361,22 +361,22 @@ fn fetch(tool: &Tool) -> Result<Vec<u8>> {
         .limit(64 << 20)
         .read_to_vec()?;
     if engine_install::sha256_hex(&data) != tool.sha256 {
-        bail!("Prüfsumme stimmt nicht: {}", tool.url);
+        bail!("Checksum mismatch: {}", tool.url);
     }
     Ok(data)
 }
 
-/// Baut aus `dist/flashchess-linux-x86_64` die Pakete für `.deb`, `.rpm`, Arch
-/// und AppImage. Braucht `mksquashfs` und `patchelf`.
+/// Builds the .deb, .rpm, Arch and AppImage packages from
+/// `dist/flashchess-linux-x86_64`. Needs `mksquashfs` and `patchelf`.
 fn linux_packages() -> Result<()> {
     let root = root();
     let dist = root.join("dist");
     let built = dist.join("flashchess-linux-x86_64");
     if !built.join("flashchess").is_file() {
-        bail!("Erst `cargo xtask package` ausführen");
+        bail!("Run `cargo xtask package` first");
     }
 
-    // Dateibaum wie nach der Installation.
+    // File tree as it looks after installation.
     let stage = dist.join("linux-root");
     if stage.exists() {
         fs::remove_dir_all(&stage)?;
@@ -384,7 +384,7 @@ fn linux_packages() -> Result<()> {
     let usr = stage.join("usr");
     let put = |from: PathBuf, to: &str| -> Result<()> {
         let to = usr.join(to);
-        fs::create_dir_all(to.parent().context("Zielordner")?)?;
+        fs::create_dir_all(to.parent().context("target directory")?)?;
         fs::copy(&from, &to).with_context(|| from.display().to_string())?;
         Ok(())
     };
@@ -437,10 +437,10 @@ fn linux_packages() -> Result<()> {
     appimage(&dist, &stage)
 }
 
-/// Ein AppImage ist eine kleine Laufzeit, an die ein Squashfs angehängt ist.
+/// An AppImage is a small runtime with a squashfs appended to it.
 fn appimage(dist: &Path, stage: &Path) -> Result<()> {
-    // Auf manchen Desktops nicht vorinstalliert. Grafik, Ton und X11 selbst
-    // müssen dagegen immer vom System kommen.
+    // Not preinstalled on some desktops. Graphics, sound and X11 itself, on
+    // the other hand, always have to come from the system.
     const BUNDLED: [&str; 3] = [
         "libxkbcommon.so.0",
         "libxkbcommon-x11.so.0",
@@ -457,10 +457,10 @@ fn appimage(dist: &Path, stage: &Path) -> Result<()> {
             .filter_map(|l| l.trim().split_once(" => "))
             .find(|(name, _)| *name == lib)
             .and_then(|(_, rest)| rest.split(" (").next())
-            .with_context(|| format!("{lib} nicht gefunden"))?;
+            .with_context(|| format!("{lib} not found"))?;
         fs::copy(path, libs.join(lib))?;
     }
-    // DT_RPATH statt RUNPATH: gilt auch für Abhängigkeiten der Bibliotheken.
+    // DT_RPATH instead of RUNPATH: also applies to the libraries' dependencies.
     run(Command::new("patchelf")
         .args([
             "--force-rpath",

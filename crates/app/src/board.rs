@@ -1,5 +1,5 @@
-//! Das Schachbrett: zeichnet auf eine Zeichenfläche, verarbeitet Ziehen,
-//! Klicken, Umwandeln sowie eigene Pfeile und Markierungen.
+//! The chess board: paints on a canvas and handles dragging, clicking,
+//! promotion as well as the user's own arrows and marks.
 
 use std::{
     cell::Cell,
@@ -29,26 +29,26 @@ pub struct Arrow {
     pub from: Square,
     pub to: Square,
     pub color: Hsla,
-    /// Anteil der Feldbreite.
+    /// Fraction of the square width.
     pub width: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Input {
     None,
-    /// Nur Züge dieser Farbe.
+    /// Only moves of this colour.
     Side(Color),
     Both,
-    /// Brett-Editor: Figuren frei setzen.
+    /// Board editor: place pieces freely.
     Edit,
 }
 
 pub enum BoardEvent {
-    /// Legaler Zug in UCI-Schreibweise.
+    /// Legal move in UCI notation.
     Move(String),
-    /// Editor: Figur von `from` nach `to`; fehlt `to`, wurde sie vom Brett gezogen.
+    /// Editor: piece from `from` to `to`; without `to` it was dragged off the board.
     Drag { from: Square, to: Option<Square> },
-    /// Editor: einfacher Klick.
+    /// Editor: plain click.
     Click(Square),
 }
 
@@ -56,7 +56,7 @@ struct Drag {
     from: Square,
     at: Point<Pixels>,
     moved: bool,
-    /// War das Feld schon gewählt, hebt ein zweiter Klick die Auswahl auf.
+    /// If the square was already selected, a second click clears the selection.
     reselect: bool,
 }
 
@@ -103,7 +103,7 @@ impl Board {
         }
     }
 
-    /// Zeigt eine Stellung. `slide` animiert eine Figur von Feld zu Feld.
+    /// Shows a position. `slide` animates a piece from square to square.
     pub fn show(
         &mut self,
         pos: &Chess,
@@ -166,7 +166,7 @@ impl Board {
             .legal_moves()
             .iter()
             .filter(|m| m.from() == Some(from))
-            // Rochade wird intern als „König schlägt Turm“ geführt.
+            // Castling is represented internally as "king takes rook".
             .filter_map(|m| uci_of(*m).get(2..4)?.parse().ok())
             .collect()
     }
@@ -291,7 +291,7 @@ pub fn squares(uci: &str) -> Option<(Square, Square)> {
     Some((uci.get(..2)?.parse().ok()?, uci.get(2..4)?.parse().ok()?))
 }
 
-/// Gerasterte Figuren je Satz und Pixelgröße.
+/// Rasterised pieces per set and pixel size.
 #[derive(Default)]
 struct PieceCache(HashMap<(&'static str, char, u32), Arc<RenderImage>>);
 
@@ -308,18 +308,19 @@ pub fn piece_image_from(
     window: &Window,
     cx: &mut App,
 ) -> Arc<RenderImage> {
-    // In 8er-Schritten, damit ein Größenändern des Fensters nicht ausufert.
+    // In steps of 8, so that resizing the window does not get out of hand.
     let px = ((px_size * window.scale_factor() / 8.).ceil() as u32 * 8).clamp(16, 512);
     let cache = &mut cx.default_global::<PieceCache>().0;
     cache
         .entry((set.id(), piece.char(), px))
         .or_insert_with(|| {
             let mut data = svg_rgba(piece_svg(set, piece.color, piece.role), px)
-                .expect("eingebettete Figuren sind gültig");
+                .expect("the embedded pieces are valid");
             for p in data.as_chunks_mut::<4>().0 {
                 p.swap(0, 2);
             }
-            let buffer = image::RgbaImage::from_raw(px, px, data).expect("Puffergröße stimmt");
+            let buffer =
+                image::RgbaImage::from_raw(px, px, data).expect("the buffer has the right size");
             Arc::new(RenderImage::new([image::Frame::new(buffer)]))
         })
         .clone()
@@ -497,7 +498,7 @@ impl Render for Board {
         )
         .absolute()
         .size_full();
-        // Eigene Ebene, damit die Koordinaten unter den Figuren liegen.
+        // A separate layer keeps the coordinates below the pieces.
         let pieces_layer = canvas(
             |_, _, _| (),
             move |b, (), window, _| {
@@ -517,7 +518,7 @@ impl Render for Board {
                     paint_ring(window, center(*sq), c * 0.46, c * 0.07, flash);
                 }
                 if let Some((m, image)) = &floating {
-                    // Die gezogene Figur liegt über allem und darf über den Rand ragen.
+                    // The dragged piece is on top of everything and may overlap the edge.
                     let b = Bounds::centered_at(*m, size(px(c * 1.12), px(c * 1.12)));
                     let _ = window.paint_image(b, b, Corners::default(), image.clone(), 0, false);
                 }

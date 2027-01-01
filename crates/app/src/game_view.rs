@@ -1,4 +1,4 @@
-//! Partie-Review und Analysebrett in einer Ansicht.
+//! Game review and analysis board in one view.
 
 use std::{path::PathBuf, sync::Arc, sync::atomic::AtomicBool};
 
@@ -59,14 +59,14 @@ pub fn bind_keys(cx: &mut gpui::App) {
     ]);
 }
 
-/// Eigene Züge abseits der Partie.
+/// The user's own moves away from the game.
 struct Branch {
-    /// Halbzug der Partie, an dem die Variante beginnt.
+    /// Ply of the game at which the variation starts.
     base: usize,
     ucis: Vec<String>,
     sans: Vec<String>,
     positions: Vec<Chess>,
-    /// Wie viele Züge der Variante gerade gespielt sind.
+    /// How many moves of the variation are currently played.
     at: usize,
 }
 
@@ -86,7 +86,7 @@ enum Verdict {
     Shown,
 }
 
-/// „Fehler wiederholen“: die eigenen Fehler der Reihe nach besser machen.
+/// "Retry mistakes": improve on the user's own mistakes one by one.
 struct Retry {
     plies: Vec<usize>,
     index: usize,
@@ -135,7 +135,7 @@ impl GameView {
         })
         .detach();
         cx.observe(&store(cx), |this, store, cx| {
-            // Frisches Review übernehmen, sobald es gespeichert ist.
+            // Pick up a fresh review as soon as it is saved.
             let fresh = store.read(cx).library.get(&this.game.id).cloned();
             if let Some(g) = fresh
                 && !Arc::ptr_eq(&g, &this.game)
@@ -200,7 +200,7 @@ impl GameView {
         self.sync(None, cx);
     }
 
-    /// Engine anhalten, wenn die Ansicht nicht sichtbar ist.
+    /// Stop the engine while the view is not visible.
     pub fn pause(&mut self) {
         if let Some(l) = &self.live {
             l.stop();
@@ -231,7 +231,7 @@ impl GameView {
         self.branch.as_ref().is_none_or(|b| b.at == 0)
     }
 
-    /// Review zum gerade gezeigten Partiezug.
+    /// Review of the game move currently shown.
     fn reviewed(&self) -> Option<(&Review, usize)> {
         let r = self.game.review.as_ref()?;
         let i = self.ply.checked_sub(1)?;
@@ -302,7 +302,7 @@ impl GameView {
         }
     }
 
-    /// Zug vom Brett oder aus einer angeklickten Variante.
+    /// A move from the board or from a clicked line.
     fn play(&mut self, uci: &str, cx: &mut Context<Self>) {
         if self.retry.is_some() {
             return self.try_retry(uci, cx);
@@ -363,7 +363,7 @@ impl GameView {
         let mut arrows = Vec::new();
         if s.show_arrows && self.retry.is_none() {
             let green: Hsla = rgb(0x4f9a2f).into();
-            // War der Partiezug nicht der beste, zeigt ein Pfeil die Alternative.
+            // If the game move was not the best, an arrow shows the alternative.
             if let Some((r, i)) = self.reviewed()
                 && r.moves[i].class.is_error()
                 && let Some((from, to)) = r.moves[i].best.first().and_then(|u| squares(u))
@@ -399,7 +399,7 @@ impl GameView {
         });
     }
 
-    // ------------------------------------------------------- Live-Engine
+    // ------------------------------------------------------- Live engine
 
     fn request(&mut self, cx: &mut Context<Self>) {
         let pos = self.pos().clone();
@@ -409,7 +409,7 @@ impl GameView {
             self.analysis = Analysis::default();
             return;
         };
-        // Für Drohungen zieht der Gegner noch einmal; im Schach geht das nicht.
+        // For threats the opponent moves again, which is impossible while in check.
         let target = if self.threat && !pos.is_check() {
             let mut setup = pos.to_setup(shakmaty::EnPassantMode::Legal);
             setup.turn = setup.turn.other();
@@ -448,7 +448,7 @@ impl GameView {
         };
         self.analysed = Some(target);
         if self.live.as_ref().is_some_and(|l| !l.search(req)) {
-            // Thread ist beendet: beim nächsten Mal neu starten.
+            // The thread has ended: start a new one next time.
             self.live = None;
             self.analysed = None;
         }
@@ -501,7 +501,7 @@ impl GameView {
         self.analysis.lines.first().map(|l| l.score)
     }
 
-    // ------------------------------------------------ Fehler wiederholen
+    // ---------------------------------------------------- Retry mistakes
 
     fn start_retry(&mut self, cx: &mut Context<Self>) {
         let Some(r) = &self.game.review else { return };
@@ -568,7 +568,7 @@ impl GameView {
         if review.moves[i].best.first().is_some_and(|b| b == uci) {
             return self.judge(true, cx);
         }
-        // Auch andere Züge gelten, wenn die Engine sie für praktisch gleich gut hält.
+        // Other moves count too if the engine considers them practically equal.
         let Some(engine) = st(cx).engine.clone() else {
             return self.judge(false, cx);
         };
@@ -732,7 +732,7 @@ impl GameView {
         .detach();
     }
 
-    // -------------------------------------------------------- Darstellung
+    // --------------------------------------------------------- Rendering
 
     fn name_row(&self, color: Color, cx: &Context<Self>) -> Div {
         let p = pal(cx);
@@ -1113,7 +1113,7 @@ impl GameView {
                 )
             })
             .when(self.live_on && has_engine, |d| {
-                // Feste Höhe: Beim Blättern soll die Zugliste nicht springen.
+                // Fixed height: the move list should not jump while stepping through.
                 let rows = st(cx).settings.live_lines as usize;
                 d.child(div().flex().flex_col().h(px(rows as f32 * 27.)).children(
                     base.into_iter().flat_map(|pos| {
@@ -1633,7 +1633,7 @@ impl Render for GameView {
         let side = (view.height.as_f32() - chrome_h)
             .min(view.width.as_f32() - chrome_w)
             .clamp(280., 1100.);
-        // Glatte Feldgröße vermeidet halbe Pixel zwischen den Feldern.
+        // Whole square sizes avoid half pixels between squares.
         let side = (side / 8.).floor() * 8.;
         let flipped = self.board.update(cx, |b, _| {
             b.side = side;
@@ -1868,7 +1868,7 @@ impl Render for GameView {
     }
 }
 
-/// Schalter für die Ansicht, genutzt in den Einstellungen.
+/// View switches, used in the settings.
 pub fn view_toggles(cx: &Context<impl Sized>) -> Div {
     let l = lang(cx);
     let s = &st(cx).settings;

@@ -1,5 +1,5 @@
 {
-  description = "flashchess – Schachpartien lokal verstehen";
+  description = "flashchess – understand your chess games, locally";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -21,7 +21,7 @@
         flashchess = final.callPackage ./nix/package.nix { };
       };
 
-      # `nix develop`: alles, was `cargo run` braucht.
+      # `nix develop`: everything `cargo run` needs.
       devShells = eachSystem (
         system:
         let

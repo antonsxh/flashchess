@@ -1,15 +1,15 @@
-name: Build vorbereiten
-description: Systembibliotheken und Rust-Cache. Rust selbst kommt aus rust-toolchain.toml.
+name: Prepare build
+description: System libraries and Rust cache. Rust itself comes from rust-toolchain.toml.
 
 inputs:
   cache-key:
-    description: Jobs mit gleichem Schlüssel und Betriebssystem teilen sich den Cache.
+    description: Jobs with the same key and operating system share the cache.
     required: true
 
 runs:
   using: composite
   steps:
-    - name: Linux-Bibliotheken
+    - name: Linux libraries
       if: runner.os == 'Linux'
       shell: bash
       run: |
@@ -20,7 +20,7 @@ runs:
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         shared-key: ${{ inputs.cache-key }}
-        # Nur main schreibt. Branches, PRs und Tags lesen diesen Cache mit,
-        # verdrängen ihn aber nicht aus dem 10-GB-Kontingent.
+        # Only main writes. Branches, PRs and tags read this cache but do not
+        # push it out of the 10 GB quota.
         save-if: ${{ github.ref == 'refs/heads/main' }}
         cache-on-failure: true
