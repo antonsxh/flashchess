@@ -19,7 +19,7 @@ use crate::{
     sound::Sound,
     store::{Page, StoreEvent, go, lang, move_sound, play_sound, st, store},
     theme::pal,
-    ui::{Kind, button, card, col, h1, h2, icon, muted, page, row},
+    ui::{button, card, col, h1, h2, icon, muted, page, row},
 };
 
 struct Match {
@@ -42,6 +42,8 @@ pub struct PlayView {
     side: Option<Color>,
     engine: Arc<Mutex<Option<Engine>>>,
     serial: u64,
+    /// The first click on "Resign" asks, the second one resigns.
+    resigning: bool,
 }
 
 impl PlayView {
@@ -60,6 +62,7 @@ impl PlayView {
             side: Some(Color::White),
             engine: Arc::default(),
             serial: 0,
+            resigning: false,
         }
     }
 
@@ -70,6 +73,7 @@ impl PlayView {
             Color::Black
         });
         self.serial += 1;
+        self.resigning = false;
         self.game = Some(Match {
             bot,
             me,
@@ -98,6 +102,7 @@ impl PlayView {
         {
             return;
         }
+        self.resigning = false;
         self.apply(uci, None, cx);
         self.bot_turn(cx);
     }
@@ -235,6 +240,11 @@ impl PlayView {
     }
 
     fn resign(&mut self, cx: &mut Context<Self>) {
+        if !self.resigning {
+            self.resigning = true;
+            return cx.notify();
+        }
+        self.resigning = false;
         let Some(g) = &mut self.game else { return };
         g.result = Some(g.me.fold_wb("0-1", "1-0"));
         g.thinking = false;
@@ -386,6 +396,7 @@ impl Render for PlayView {
             None => l.t("Du bist am Zug", "Your move").to_owned(),
         };
         let over = g.result.is_some();
+        let untouched = g.ucis.is_empty();
         let bot = g.bot;
         let saved = g.saved.clone();
         let rows = g.sans.chunks(2).enumerate().map(|(i, pair)| {
@@ -448,7 +459,15 @@ impl Render for PlayView {
                                                 .on_click(cx.listener(|t, _, _, cx| t.undo(cx))),
                                         )
                                         .child(
-                                            button("resign", l.t("Aufgeben", "Resign"))
+                                            if self.resigning {
+                                                button(
+                                                    "resign",
+                                                    l.t("Wirklich aufgeben?", "Really resign?"),
+                                                )
+                                                .danger()
+                                            } else {
+                                                button("resign", l.t("Aufgeben", "Resign"))
+                                            }
                                                 .on_click(cx.listener(|t, _, _, cx| t.resign(cx))),
                                         )
                                     })
@@ -483,7 +502,19 @@ impl Render for PlayView {
                             ),
                     )
                     .child(
-                        card(cx).flex_1().min_h_0().child(
+                        card(cx)
+                            .flex_1()
+                            .min_h_0()
+                            .when(untouched, |d| {
+                                d.child(muted(
+                                    l.t(
+                                        "Hier erscheinen die Züge. Nach der Partie kannst du sie analysieren.",
+                                        "The moves show up here. You can review them after the game.",
+                                    ),
+                                    cx,
+                                ))
+                            })
+                            .child(
                             div()
                                 .id("moves")
                                 .flex()
@@ -494,14 +525,17 @@ impl Render for PlayView {
                                 .children(rows),
                         ),
                     )
-                    .child(
-                        button("quit", l.t("Anderer Gegner", "Another opponent"))
-                            .kind(Kind::Ghost)
-                            .on_click(cx.listener(|t, _, _, cx| {
-                                t.game = None;
-                                cx.notify();
-                            })),
-                    ),
+                    // Leaving in the middle would throw the game away without a word.
+                    .when(over || untouched, |d| {
+                        d.child(
+                            button("quit", l.t("Anderer Gegner", "Another opponent"))
+                                .full()
+                                .on_click(cx.listener(|t, _, _, cx| {
+                                    t.game = None;
+                                    cx.notify();
+                                })),
+                        )
+                    }),
             )
             .into_any_element()
     }

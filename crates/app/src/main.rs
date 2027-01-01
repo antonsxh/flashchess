@@ -32,7 +32,10 @@ mod ui;
 
 use std::borrow::Cow;
 
-use flashchess_core::export::{FONT_BOLD, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD};
+use flashchess_core::{
+    export::{FONT_BOLD, FONT_MEDIUM, FONT_REGULAR, FONT_SEMIBOLD},
+    settings::WindowSize,
+};
 use gpui::{
     App, Bounds, Context, CursorStyle, Decorations, Entity, Focusable, FontWeight, KeyBinding,
     MouseButton, QuitMode, ResizeEdge, TitlebarOptions, Window, WindowBounds, WindowOptions,
@@ -47,7 +50,7 @@ use crate::{
     library_view::LibraryView,
     onboarding::Onboarding,
     play_view::PlayView,
-    settings_view::SettingsView,
+    settings_view::{SettingsView, follow_system_theme},
     store::{Page, StoreEvent, Toast, go, lang, st, store},
     theme::pal,
     tools_view::ToolsView,
@@ -55,7 +58,22 @@ use crate::{
     ui::{icon, icon_button, logo, progress},
 };
 
-actions!(flashchess, [Quit]);
+actions!(
+    flashchess,
+    [
+        Quit,
+        ToggleShortcuts,
+        CloseShortcuts,
+        GoHome,
+        GoLibrary,
+        GoBoard,
+        GoPlay,
+        GoTraining,
+        GoInsights,
+        GoTools,
+        GoSettings
+    ]
+);
 
 struct Shell {
     page: Page,
@@ -70,6 +88,7 @@ struct Shell {
     onboarding: Entity<Onboarding>,
     /// Whether the introduction was visible at the last change of the store.
     introducing: bool,
+    shortcuts: bool,
 }
 
 /// Narrow windows only keep the icons.
@@ -87,6 +106,14 @@ impl Shell {
             StoreEvent::ShowOnboarding => {
                 store(cx).update(cx, |s, cx| s.change(cx, |s| s.onboarded = false));
                 this.onboarding.update(cx, |v, cx| v.restart(window, cx));
+            }
+            StoreEvent::ToggleShortcuts => {
+                this.shortcuts = !this.shortcuts;
+                cx.notify();
+            }
+            StoreEvent::CloseShortcuts => {
+                this.shortcuts = false;
+                cx.notify();
             }
             // Imports normally lead to the games; here they lead to the next step.
             _ if !st(cx).settings.onboarded => {
@@ -115,6 +142,22 @@ impl Shell {
             cx.notify();
         })
         .detach();
+        cx.observe_window_appearance(window, |_, window, cx| follow_system_theme(window, cx))
+            .detach();
+        cx.observe_window_bounds(window, |_, window, cx| {
+            let (bounds, maximized) = match window.window_bounds() {
+                WindowBounds::Windowed(b) => (b, false),
+                WindowBounds::Maximized(b) | WindowBounds::Fullscreen(b) => (b, true),
+            };
+            let size = WindowSize {
+                width: bounds.size.width.as_f32(),
+                height: bounds.size.height.as_f32(),
+                maximized,
+            };
+            store(cx).update(cx, |s, cx| s.remember_window(size, cx));
+        })
+        .detach();
+        follow_system_theme(window, cx);
         let onboarding = cx.new(|cx| Onboarding::new(window, cx));
         let introducing = !st(cx).settings.onboarded;
         if introducing {
@@ -124,6 +167,7 @@ impl Shell {
         Shell {
             onboarding,
             introducing,
+            shortcuts: false,
             page: Page::Home,
             home: cx.new(Home::new),
             library: cx.new(LibraryView::new),
@@ -155,6 +199,8 @@ impl Shell {
         store(cx).update(cx, |s, _| s.viewing = viewing);
         if page == Page::Training {
             self.training.update(cx, |v, cx| v.refresh(cx));
+            let handle = self.training.focus_handle(cx);
+            window.focus(&handle, cx);
         }
         cx.notify();
     }
@@ -257,6 +303,118 @@ impl Shell {
             }))
             .child(div().flex_1())
             .children(job)
+            .child(
+                div().flex().when(!wide, |d| d.justify_center()).child(
+                    icon_button(
+                        "shortcuts",
+                        "keyboard.svg",
+                        l.t("Tastenkürzel (F1)", "Keyboard shortcuts (F1)"),
+                    )
+                    .on_click(|_, _, cx| {
+                        store(cx).update(cx, |_, cx| cx.emit(StoreEvent::ToggleShortcuts));
+                    }),
+                ),
+            )
+    }
+
+    fn shortcut_sheet(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let p = pal(cx);
+        let l = lang(cx);
+        let modifier = if cfg!(target_os = "macos") {
+            "⌘"
+        } else {
+            l.t("Strg", "Ctrl")
+        };
+        let shift = l.t("Umschalt", "Shift");
+        let groups = [
+            (
+                l.t("Review und Analyse", "Review and analysis"),
+                vec![
+                    (
+                        "N".to_owned(),
+                        l.t("Nächster Schlüsselmoment", "Next key moment"),
+                    ),
+                    (
+                        format!("{shift} N"),
+                        l.t("Vorheriger Schlüsselmoment", "Previous key moment"),
+                    ),
+                    (
+                        l.t("← →, Mausrad", "← →, mouse wheel").to_owned(),
+                        l.t("Zug zurück oder vor", "Step back or forward"),
+                    ),
+                    (
+                        "↑ ↓".to_owned(),
+                        l.t("Zum Anfang oder Ende", "To the start or end"),
+                    ),
+                    ("F".to_owned(), l.t("Brett drehen", "Flip the board")),
+                    (
+                        l.t("Leertaste", "Space").to_owned(),
+                        l.t("Engine an oder aus", "Engine on or off"),
+                    ),
+                    (format!("{modifier} C"), l.t("FEN kopieren", "Copy FEN")),
+                    (
+                        l.t("Rechte Maustaste", "Right mouse button").to_owned(),
+                        l.t("Pfeile zeichnen", "Draw arrows"),
+                    ),
+                ],
+            ),
+            (
+                l.t("Überall", "Everywhere"),
+                vec![
+                    (
+                        format!("{modifier} 1–8"),
+                        l.t("Seite wechseln", "Switch page"),
+                    ),
+                    (
+                        l.t("Eingabetaste", "Enter").to_owned(),
+                        l.t("Nächste Aufgabe im Training", "Next puzzle in training"),
+                    ),
+                    ("F1".to_owned(), l.t("Diese Übersicht", "This overview")),
+                    (format!("{modifier} Q"), l.t("Beenden", "Quit")),
+                ],
+            ),
+        ];
+        let sheet = ui::card(cx)
+            .w(px(520.))
+            .shadow_lg()
+            .child(ui::h2(l.t("Tastenkürzel", "Keyboard shortcuts")))
+            .children(groups.into_iter().map(|(title, keys)| {
+                ui::col()
+                    .gap(px(7.))
+                    .child(ui::muted(title, cx))
+                    .children(keys.into_iter().map(|(key, text)| {
+                        ui::row()
+                            .child(
+                                div().w(px(190.)).flex_none().flex().child(
+                                    div()
+                                        .px(px(8.))
+                                        .py(px(2.))
+                                        .rounded(px(6.))
+                                        .bg(p.raised)
+                                        .border_1()
+                                        .border_color(p.border)
+                                        .text_size(px(13.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .child(key),
+                                ),
+                            )
+                            .child(div().text_size(px(14.)).child(text))
+                    }))
+            }));
+        div()
+            .id("shortcut-sheet")
+            .absolute()
+            .inset_0()
+            .occlude()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(gpui::black().opacity(0.5))
+            .on_click(cx.listener(|t, _, _, cx| {
+                t.shortcuts = false;
+                cx.notify();
+            }))
+            .child(sheet)
     }
 
     /// Own title bar in case the desktop draws none (e.g. GNOME/Wayland).
@@ -418,6 +576,7 @@ impl Render for Shell {
                 }
             }))
             .children(toast)
+            .children(self.shortcuts.then(|| self.shortcut_sheet(cx)))
             .when(own_frame && !window.is_maximized(), |d| {
                 d.children(resize_edges(window))
             })
@@ -443,14 +602,13 @@ fn main() {
         game_view::bind_keys(cx);
         tools_view::bind_keys(cx);
         onboarding::bind_keys(cx);
-        cx.bind_keys([KeyBinding::new(secondary!("q"), Quit, None)]);
-        cx.on_action(|_: &Quit, cx| cx.quit());
+        training_view::bind_keys(cx);
+        bind_global_keys(cx);
         store::init(cx);
 
-        let bounds = Bounds::centered(None, size(px(1360.), px(880.)), cx);
         cx.open_window(
             WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_bounds: Some(window_bounds(cx)),
                 window_min_size: Some(size(px(940.), px(640.))),
                 titlebar: Some(TitlebarOptions {
                     title: Some("flashchess".into()),
@@ -479,6 +637,60 @@ fn main() {
         .detach_and_log_err(cx);
         cx.activate(true);
     });
+}
+
+fn bind_global_keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new(secondary!("q"), Quit, None),
+        KeyBinding::new("f1", ToggleShortcuts, None),
+        KeyBinding::new("escape", CloseShortcuts, None),
+        KeyBinding::new(secondary!("1"), GoHome, None),
+        KeyBinding::new(secondary!("2"), GoLibrary, None),
+        KeyBinding::new(secondary!("3"), GoBoard, None),
+        KeyBinding::new(secondary!("4"), GoPlay, None),
+        KeyBinding::new(secondary!("5"), GoTraining, None),
+        KeyBinding::new(secondary!("6"), GoInsights, None),
+        KeyBinding::new(secondary!("7"), GoTools, None),
+        KeyBinding::new(secondary!("8"), GoSettings, None),
+    ]);
+    cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.on_action(|_: &ToggleShortcuts, cx| {
+        store(cx).update(cx, |_, cx| cx.emit(StoreEvent::ToggleShortcuts));
+    });
+    cx.on_action(|_: &CloseShortcuts, cx| {
+        store(cx).update(cx, |_, cx| cx.emit(StoreEvent::CloseShortcuts));
+    });
+    // The introduction has no pages to switch between.
+    let jump = |page: Page, cx: &mut App| {
+        if st(cx).settings.onboarded {
+            go(page, cx);
+        }
+    };
+    cx.on_action(move |_: &GoHome, cx| jump(Page::Home, cx));
+    cx.on_action(move |_: &GoLibrary, cx| jump(Page::Library, cx));
+    cx.on_action(move |_: &GoBoard, cx| jump(Page::Board, cx));
+    cx.on_action(move |_: &GoPlay, cx| jump(Page::Play, cx));
+    cx.on_action(move |_: &GoTraining, cx| jump(Page::Training, cx));
+    cx.on_action(move |_: &GoInsights, cx| jump(Page::Insights, cx));
+    cx.on_action(move |_: &GoTools, cx| jump(Page::Tools, cx));
+    cx.on_action(move |_: &GoSettings, cx| jump(Page::Settings, cx));
+}
+
+/// The size from last time, as far as it fits the screen.
+fn window_bounds(cx: &App) -> WindowBounds {
+    let last = st(cx).settings.window;
+    let (mut w, mut h) = last.map_or((1360., 880.), |s| (s.width, s.height));
+    if let Some(d) = cx.primary_display() {
+        let screen = d.bounds().size;
+        w = w.min(screen.width.as_f32());
+        h = h.min(screen.height.as_f32());
+    }
+    let bounds = Bounds::centered(None, size(px(w.max(940.)), px(h.max(640.))), cx);
+    if last.is_some_and(|s| s.maximized) {
+        WindowBounds::Maximized(bounds)
+    } else {
+        WindowBounds::Windowed(bounds)
+    }
 }
 
 fn window_icon() -> Option<std::sync::Arc<image::RgbaImage>> {

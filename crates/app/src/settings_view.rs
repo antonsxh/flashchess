@@ -7,7 +7,9 @@ use flashchess_core::{
     settings::{BoardTheme, Naming, PieceSet, Settings},
     shakmaty::{Color, Piece, Role},
 };
-use gpui::{App, Context, Div, PathPromptOptions, Window, div, img, prelude::*, px, rgb};
+use gpui::{
+    App, Context, Div, PathPromptOptions, Window, WindowAppearance, div, img, prelude::*, px, rgb,
+};
 
 use crate::{
     board::piece_image_from,
@@ -40,16 +42,54 @@ fn choice(id: &'static str, label: &str, on: bool, f: fn(&mut Settings)) -> Butt
 pub fn language_and_theme(cx: &App) -> Div {
     let s = &st(cx).settings;
     let l = s.lang;
+    let fixed = !s.system_theme;
     row()
-        .child(choice("dark", l.t("Dunkel", "Dark"), s.dark, |s| s.dark = true).icon("moon.svg"))
-        .child(choice("light", l.t("Hell", "Light"), !s.dark, |s| s.dark = false).icon("sun.svg"))
-        .child(div().w(px(20.)))
+        .gap(px(4.))
+        .child(
+            choice("dark", l.t("Dunkel", "Dark"), fixed && s.dark, |s| {
+                (s.dark, s.system_theme) = (true, false);
+            })
+            .icon("moon.svg"),
+        )
+        .child(
+            choice("light", l.t("Hell", "Light"), fixed && !s.dark, |s| {
+                (s.dark, s.system_theme) = (false, false);
+            })
+            .icon("sun.svg"),
+        )
+        .child(
+            button("system", "System")
+                .kind(Kind::Ghost)
+                .selected(s.system_theme)
+                .tip(l.t("Wie der Desktop", "Same as the desktop"))
+                .on_click(|_, window, cx| {
+                    let dark = is_dark(window);
+                    set(cx, |s| (s.dark, s.system_theme) = (dark, true));
+                }),
+        )
+        .child(div().w(px(16.)))
         .child(choice("de", "Deutsch", l == Lang::De, |s| {
             s.lang = Lang::De
         }))
         .child(choice("en", "English", l == Lang::En, |s| {
             s.lang = Lang::En
         }))
+}
+
+fn is_dark(window: &Window) -> bool {
+    matches!(
+        window.appearance(),
+        WindowAppearance::Dark | WindowAppearance::VibrantDark
+    )
+}
+
+/// Adopts the theme of the desktop if the settings say so.
+pub fn follow_system_theme(window: &Window, cx: &mut App) {
+    let dark = is_dark(window);
+    let s = &st(cx).settings;
+    if s.system_theme && s.dark != dark {
+        set(cx, |s| s.dark = dark);
+    }
 }
 
 pub fn boards(cx: &App) -> Div {
