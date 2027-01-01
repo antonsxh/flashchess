@@ -5,7 +5,7 @@ use shakmaty::{Chess, Color, Position, Role, Square};
 
 use crate::{
     engine::Score,
-    game::{line_to_san, parse_uci, san_of},
+    game::{Game, line_to_san, numbered_line, parse_uci, san_of},
     lang::Lang,
     review::{Class, MoveReview},
     tactics::{fork_targets, hanging, see, value},
@@ -274,6 +274,91 @@ pub fn explain(lang: Lang, before: &Chess, uci: &str, r: &MoveReview, reply: &[S
     out.join(" ")
 }
 
+/// The whole game in two or three sentences: how it went, the best moment and
+/// what cost the most. `me` is the reader's colour, if it is known.
+pub fn summary(lang: Lang, game: &Game, positions: &[Chess], me: Option<Color>) -> Option<String> {
+    let r = game.review.as_ref()?;
+    let name = |i: usize| {
+        let san = lang.san(&game.plies[i].san);
+        numbered_line(&positions[i], std::slice::from_ref(&san))
+    };
+    let by = |i: &usize| me.is_none_or(|me| positions[*i].turn() == me);
+    let moves = || (0..r.moves.len().min(game.plies.len())).filter(by);
+    let mut out = Vec::new();
+
+    if let Some(me) = me {
+        let (own, other) = (r.side(me).accuracy, r.side(me.other()).accuracy);
+        let (de, en) = match own {
+            a if a >= 90.0 => ("Stark gespielt", "Very well played"),
+            a if a >= 80.0 => ("Solide gespielt", "A solid game"),
+            a if a >= 65.0 => ("Eine umkämpfte Partie", "A hard-fought game"),
+            _ => ("Eine schwierige Partie", "A difficult game"),
+        };
+        let more = match own - other {
+            d if d >= 3.0 => lang.t(
+                ", genauer als dein Gegner",
+                ", more precise than your opponent",
+            ),
+            _ => "",
+        };
+        out.push(match lang {
+            Lang::De => format!("{de}: {own:.1} % Genauigkeit{more}."),
+            Lang::En => format!("{en}: {own:.1} % accuracy{more}."),
+        });
+    } else {
+        let (w, b) = (r.white.accuracy, r.black.accuracy);
+        let side = if w >= b {
+            lang.t("Weiß", "White")
+        } else {
+            lang.t("Schwarz", "Black")
+        };
+        out.push(match lang {
+            _ if (w - b).abs() < 3.0 => lang
+                .t(
+                    "Beide spielten ähnlich genau.",
+                    "Both sides played with similar precision.",
+                )
+                .into(),
+            Lang::De => format!("{side} spielte genauer."),
+            Lang::En => format!("{side} played more precisely."),
+        });
+    }
+
+    let best = moves()
+        .find(|&i| r.moves[i].class == Class::Brilliant)
+        .or_else(|| {
+            moves()
+                .filter(|&i| r.moves[i].class == Class::Great)
+                .max_by(|&a, &b| r.moves[a].gap.total_cmp(&r.moves[b].gap))
+        });
+    if let Some(i) = best {
+        let m = name(i);
+        out.push(match (lang, me) {
+            (Lang::De, Some(_)) => format!("Dein schönster Moment war {m}."),
+            (Lang::En, Some(_)) => format!("Your finest moment was {m}."),
+            (Lang::De, None) => format!("Der schönste Zug war {m}."),
+            (Lang::En, None) => format!("The finest move was {m}."),
+        });
+    }
+
+    let worst = moves()
+        .filter(|&i| r.moves[i].class.is_serious())
+        .max_by(|&a, &b| r.moves[a].loss.total_cmp(&r.moves[b].loss));
+    out.push(match (lang, worst.map(name)) {
+        (Lang::De, Some(m)) => {
+            format!("Am meisten gekostet hat {m}, da lohnt sich ein zweiter Blick.")
+        }
+        (Lang::En, Some(m)) => format!("The costliest move was {m}, worth a second look."),
+        (_, None) => lang
+            .t(
+                "Kein einziger schwerer Fehler!",
+                "Not a single serious mistake!",
+            )
+            .into(),
+    });
+    Some(out.join(" "))
+}
+
 /// Hint for puzzles: names the piece, not the move.
 pub fn hint(lang: Lang, pos: &Chess, uci: &str) -> String {
     let Ok(m) = parse_uci(pos, uci) else {
@@ -322,6 +407,49 @@ mod tests {
         );
         let t = explain(Lang::En, &pos, "e1e2", &r, &["g7d4".into()]);
         assert!(t.contains("leaves the queen on d4 hanging"), "{t}");
+    }
+
+    #[test]
+    fn sums_up_a_game_from_the_readers_side() {
+        let mut game = crate::game::parse_pgn("1. e4 e5 2. Nf3 Nc6 *")
+            .games
+            .remove(0);
+        let positions = game.positions();
+        let side = |accuracy| crate::review::SideReview {
+            accuracy,
+            ..Default::default()
+        };
+        game.review = Some(crate::review::Review {
+            engine: "Test".into(),
+            depth: 1,
+            start_eval: Score::Cp(0),
+            moves: vec![
+                review(Class::Brilliant, Score::Cp(0), &[]),
+                review(Class::Blunder, Score::Cp(0), &[]),
+                review(Class::Best, Score::Cp(0), &[]),
+                review(Class::Good, Score::Cp(0), &[]),
+            ],
+            white: side(92.0),
+            black: side(60.0),
+            eco: None,
+            opening: None,
+            middlegame: None,
+            endgame: None,
+        });
+        let t = |lang, me| summary(lang, &game, &positions, me).unwrap();
+        assert_eq!(
+            t(Lang::En, Some(Color::White)),
+            "Very well played: 92.0 % accuracy, more precise than your opponent. \
+             Your finest moment was 1. e4. Not a single serious mistake!"
+        );
+        assert_eq!(
+            t(Lang::De, Some(Color::Black)),
+            "Eine schwierige Partie: 60.0 % Genauigkeit. \
+             Am meisten gekostet hat 1… e5, da lohnt sich ein zweiter Blick."
+        );
+        assert!(t(Lang::En, None).starts_with("White played more precisely."));
+        game.review = None;
+        assert_eq!(summary(Lang::En, &game, &positions, None), None);
     }
 
     #[test]

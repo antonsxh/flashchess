@@ -13,7 +13,7 @@ use std::{
 use flashchess_core::game::parse_pgn;
 use gpui::{App, Window};
 
-use crate::store::{StoreEvent, st, store};
+use crate::store::{StoreEvent, Toast, st, store};
 
 const PGN: &str = "[White \"Self\"]\n[Black \"Test\"]\n[Result \"0-1\"]\n\n1. f3 e5 2. g4 Qh4# 0-1";
 const TIMEOUT: Duration = Duration::from_secs(120);
@@ -70,7 +70,10 @@ pub fn start(window: &mut Window, cx: &mut App) {
                 .await;
             cx.update(|cx| {
                 let s = st(cx);
-                if let Some((text, true)) = &s.toast {
+                if let Some(Toast {
+                    text, error: true, ..
+                }) = &s.toast
+                {
                     eprintln!("Self-test: {text}");
                     exit(1);
                 }
