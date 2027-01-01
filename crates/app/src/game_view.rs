@@ -10,13 +10,15 @@ use flashchess_core::{
     openings::book,
     review::{Class, Phase, Review, ReviewConfig, evaluate},
     shakmaty::{self, Chess, Color, Position},
+    stats::my_color,
     tactics::material,
 };
 use futures::{StreamExt, channel::mpsc};
 use gpui::{
     Bounds, ClipboardItem, Context, Div, Entity, FocusHandle, Focusable, FontWeight, Hsla,
-    KeyBinding, MouseButton, PathBuilder, Pixels, ScrollHandle, SharedString, Stateful, Window,
-    actions, canvas, div, fill, point, prelude::*, px, relative, rgb, size,
+    KeyBinding, MouseButton, PathBuilder, Pixels, ScrollDelta, ScrollEvent, ScrollHandle,
+    SharedString, Stateful, Window, actions, canvas, div, fill, point, prelude::*, px, relative,
+    rgb, size,
 };
 
 use crate::{
@@ -117,6 +119,8 @@ pub struct GameView {
     retry: Option<Retry>,
     exporting: bool,
     moves_scroll: ScrollHandle,
+    /// Wheel movement that does not add up to a whole notch yet.
+    scrolled: f32,
 }
 
 impl Focusable for GameView {
@@ -168,11 +172,12 @@ impl GameView {
             retry: None,
             exporting: false,
             moves_scroll: ScrollHandle::new(),
+            scrolled: 0.,
         }
     }
 
     pub fn open(&mut self, game: Arc<Game>, cx: &mut Context<Self>) {
-        let me = flashchess_core::stats::my_color(&game, &st(cx).settings);
+        let me = my_color(&game, &st(cx).settings);
         self.positions = game.positions();
         self.tab = if game.review.is_some() {
             Tab::Report
@@ -198,6 +203,32 @@ impl GameView {
         self.open(Arc::new(game), cx);
         self.live_on = true;
         self.sync(None, cx);
+    }
+
+    pub fn id(&self) -> &str {
+        &self.game.id
+    }
+
+    /// The mouse wheel turns the pages of the game: one notch, one move.
+    fn scroll(&mut self, e: &ScrollEvent, cx: &mut Context<Self>) {
+        if self.retry.is_some() {
+            return;
+        }
+        let notches = match e.delta {
+            ScrollDelta::Lines(d) if d.y.abs() >= 1. => d.y.signum(),
+            // High-resolution wheels and touchpads send many small steps.
+            ScrollDelta::Lines(d) => d.y / 3.,
+            ScrollDelta::Pixels(d) => d.y.as_f32() / 60.,
+        };
+        if notches * self.scrolled < 0. {
+            self.scrolled = 0.;
+        }
+        self.scrolled += notches;
+        if self.scrolled.abs() >= 1. {
+            let forward = self.scrolled < 0.;
+            self.scrolled = 0.;
+            self.step(forward, cx);
+        }
     }
 
     /// Stop the engine while the view is not visible.
@@ -1403,6 +1434,8 @@ impl GameView {
         let p = pal(cx);
         let l = lang(cx);
         let naming = st(cx).settings.naming;
+        let me = my_color(&self.game, &st(cx).settings);
+        let summary = coach::summary(l, &self.game, &self.positions, me);
         let head = |c: Color| {
             let s = r.side(c);
             let (bg, fg) = c.fold_wb(
@@ -1449,7 +1482,7 @@ impl GameView {
             div()
                 .flex()
                 .items_center()
-                .h(px(27.))
+                .h(px(25.))
                 .child(
                     div()
                         .w(px(64.))
@@ -1539,16 +1572,13 @@ impl GameView {
                     .child(head(Color::White))
                     .child(head(Color::Black)),
             )
-            .child(
-                button("retry", l.t("Fehler wiederholen", "Retry mistakes"))
-                    .full()
-                    .icon("target.svg")
-                    .on_click(cx.listener(|t, _, _, cx| t.start_retry(cx))),
-            )
-            .child(div().flex().flex_col().flex_none().children(classes))
-            .child(div().h(px(1.)).flex_none().bg(p.border))
-            .child(div().flex().flex_col().flex_none().children(phases))
-            .child(div().h(px(1.)).flex_none().bg(p.border))
+            .children(summary.map(|t| {
+                div()
+                    .flex_none()
+                    .text_size(px(14.))
+                    .line_height(px(21.))
+                    .child(t)
+            }))
             .child(muted(l.t("Schlüsselmomente", "Key moments"), cx))
             .child(
                 div()
@@ -1558,6 +1588,15 @@ impl GameView {
                     .gap(px(6.))
                     .children(moments),
             )
+            .child(
+                button("retry", l.t("Fehler wiederholen", "Retry mistakes"))
+                    .full()
+                    .icon("target.svg")
+                    .on_click(cx.listener(|t, _, _, cx| t.start_retry(cx))),
+            )
+            .child(div().flex().flex_col().flex_none().children(classes))
+            .child(div().h(px(1.)).flex_none().bg(p.border))
+            .child(div().flex().flex_col().flex_none().children(phases))
             .child(muted(
                 format!("{} · {} {}", r.engine, l.t("Tiefe", "depth"), r.depth),
                 cx,
@@ -1682,7 +1721,11 @@ impl Render for GameView {
                     .flex()
                     .gap(px(8.))
                     .when(bar, |d| d.child(self.eval_bar(side, flipped, cx)))
-                    .child(self.board.clone()),
+                    .child(
+                        div()
+                            .on_scroll(cx.listener(|t, e: &ScrollEvent, _, cx| t.scroll(e, cx)))
+                            .child(self.board.clone()),
+                    ),
             )
             .child(self.name_row(bottom, cx))
             .children(self.graph(side + if bar { 34. } else { 0. }, cx));

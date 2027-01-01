@@ -63,6 +63,20 @@ pub enum Install {
     Failed(SharedString),
 }
 
+/// Where a click on a toast leads.
+#[derive(Clone)]
+pub enum Link {
+    Game(String),
+    Page(Page),
+}
+
+#[derive(Clone)]
+pub struct Toast {
+    pub text: SharedString,
+    pub error: bool,
+    pub link: Option<Link>,
+}
+
 pub struct Store {
     pub settings: Settings,
     pub library: Library,
@@ -71,10 +85,13 @@ pub struct Store {
     pub install: Install,
     pub job: Option<Job>,
     pub queue: VecDeque<String>,
-    /// (text, is error)
-    pub toast: Option<(SharedString, bool)>,
+    pub toast: Option<Toast>,
     toast_serial: u64,
     pub importing: bool,
+    /// Game on the board right now, if that page is open.
+    pub viewing: Option<String>,
+    /// Reviews finished since the queue was last empty.
+    finished: usize,
     /// Game whose deletion still has to be confirmed.
     pub confirm_delete: Option<String>,
     /// Opening names by game, reviewed or not; empty if it has none.
@@ -106,6 +123,8 @@ pub fn init(cx: &mut App) {
         toast: None,
         toast_serial: 0,
         importing: false,
+        viewing: None,
+        finished: 0,
         confirm_delete: None,
         openings: HashMap::new(),
         dir,
@@ -165,11 +184,41 @@ impl Store {
         error: bool,
         cx: &mut Context<Self>,
     ) {
-        self.toast = Some((text.into(), error));
+        self.show_toast(text, error, None, cx);
+    }
+
+    pub fn dismiss_toast(&mut self, cx: &mut Context<Self>) {
+        let Some(toast) = self.toast.take() else {
+            return;
+        };
+        match toast.link {
+            Some(Link::Game(id)) => {
+                if let Some(g) = self.library.get(&id).cloned() {
+                    cx.emit(StoreEvent::OpenGame(g));
+                }
+            }
+            Some(Link::Page(page)) => cx.emit(StoreEvent::Navigate(page)),
+            None => {}
+        }
+        cx.notify();
+    }
+
+    fn show_toast(
+        &mut self,
+        text: impl Into<SharedString>,
+        error: bool,
+        link: Option<Link>,
+        cx: &mut Context<Self>,
+    ) {
+        let wait = if error || link.is_some() { 8 } else { 4 };
+        self.toast = Some(Toast {
+            text: text.into(),
+            error,
+            link,
+        });
         self.toast_serial += 1;
         let serial = self.toast_serial;
         cx.spawn(async move |this, cx| {
-            let wait = if error { 7 } else { 4 };
             cx.background_executor()
                 .timer(Duration::from_secs(wait))
                 .await;
@@ -437,6 +486,7 @@ impl Store {
 
     pub fn cancel_reviews(&mut self, cx: &mut Context<Self>) {
         self.queue.clear();
+        self.finished = 0;
         if let Some(j) = &self.job {
             j.cancel.store(true, Ordering::Relaxed);
         }
@@ -511,9 +561,11 @@ impl Store {
                         if let Some(g) = self.library.get(id) {
                             let mut g = Game::clone(g);
                             g.review = Some(review);
+                            let players = format!("{} – {}", g.white, g.black);
                             self.save_game(g, cx);
-                            if self.queue.is_empty() && self.settings.sound {
-                                self.sounds.play(Sound::Success);
+                            self.finished += 1;
+                            if self.queue.is_empty() {
+                                self.announce_reviews(id, &players, cx);
                             }
                         }
                     }
@@ -524,6 +576,26 @@ impl Store {
             }
         }
         cx.notify();
+    }
+
+    /// The last review of a batch is done. Whoever is looking at that game sees
+    /// the report appear; everyone else gets a way there.
+    fn announce_reviews(&mut self, id: &str, players: &str, cx: &mut Context<Self>) {
+        if self.settings.sound {
+            self.sounds.play(Sound::Success);
+        }
+        let n = std::mem::take(&mut self.finished);
+        let l = self.settings.lang;
+        if n > 1 {
+            let text = match l {
+                Lang::De => format!("{n} Analysen sind fertig"),
+                Lang::En => format!("{n} reviews are ready"),
+            };
+            self.show_toast(text, false, Some(Link::Page(Page::Library)), cx);
+        } else if self.viewing.as_deref() != Some(id) {
+            let text = format!("{}: {players}", l.t("Analyse fertig", "Review ready"));
+            self.show_toast(text, false, Some(Link::Game(id.to_owned())), cx);
+        }
     }
 
     // ------------------------------------------------------------- Engine

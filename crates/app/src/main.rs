@@ -48,7 +48,7 @@ use crate::{
     onboarding::Onboarding,
     play_view::PlayView,
     settings_view::SettingsView,
-    store::{Page, StoreEvent, go, lang, st, store},
+    store::{Page, StoreEvent, Toast, go, lang, st, store},
     theme::pal,
     tools_view::ToolsView,
     training_view::TrainingView,
@@ -151,6 +151,8 @@ impl Shell {
         } else {
             self.game.update(cx, |v, _| v.pause());
         }
+        let viewing = (page == Page::Board).then(|| self.game.read(cx).id().to_owned());
+        store(cx).update(cx, |s, _| s.viewing = viewing);
         if page == Page::Training {
             self.training.update(cx, |v, cx| v.refresh(cx));
         }
@@ -354,7 +356,8 @@ impl Render for Shell {
             Page::Settings => self.settings.clone().into_any_element(),
         };
         let onboarded = st(cx).settings.onboarded;
-        let toast = st(cx).toast.clone().map(|(text, error)| {
+        let l = lang(cx);
+        let toast = st(cx).toast.clone().map(|Toast { text, error, link }| {
             let color = if error { p.bad } else { p.good };
             div()
                 .absolute()
@@ -365,6 +368,9 @@ impl Render for Shell {
                 .justify_center()
                 .child(
                     div()
+                        .id("toast")
+                        .cursor_pointer()
+                        .on_click(|_, _, cx| store(cx).update(cx, |s, cx| s.dismiss_toast(cx)))
                         .flex()
                         .items_center()
                         .gap(px(10.))
@@ -382,7 +388,16 @@ impl Render for Shell {
                             18.,
                             color,
                         ))
-                        .child(div().min_w_0().child(text)),
+                        .child(div().min_w_0().child(text))
+                        .when(link.is_some(), |d| {
+                            d.child(
+                                div()
+                                    .flex_none()
+                                    .text_color(p.flash)
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(l.t("Ansehen", "View")),
+                            )
+                        }),
                 )
         });
         div()
