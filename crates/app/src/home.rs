@@ -259,7 +259,7 @@ impl Render for Home {
                     .flex_1()
                     .gap(px(6.))
                     .cursor_pointer()
-                    .hover(move |s| s.border_color(p.accent))
+                    .hover(move |s| s.border_color(p.flash))
                     .child(icon(image, 22., p.flash))
                     .child(h2(title.to_owned()))
                     .child(muted(text, cx))

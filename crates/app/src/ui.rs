@@ -115,8 +115,8 @@ impl RenderOnce for Button {
         let p = pal(cx);
         let (bg, hover, fg) = match (self.kind, self.selected) {
             (Kind::Primary, _) => (p.accent, p.accent.opacity(0.88), p.on_accent),
-            (Kind::Danger, _) => (p.bad, p.bad.opacity(0.88), p.on_accent),
-            (_, true) => (p.accent.opacity(0.24), p.accent.opacity(0.3), p.text),
+            (Kind::Danger, _) => (p.bad, p.bad.opacity(0.88), white()),
+            (_, true) => (p.selected, p.selected, p.text),
             (Kind::Normal, _) => (p.raised, p.hover, p.text),
             (Kind::Ghost, _) => (p.raised.opacity(0.0), p.hover, p.muted),
         };

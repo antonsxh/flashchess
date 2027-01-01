@@ -23,7 +23,7 @@ use crate::{
     board::{Arrow, Board, BoardEvent, Input, squares},
     sound::Sound,
     store::{Page, go, lang, move_sound, play_sound, st, store},
-    theme::{class_color, class_name, pal},
+    theme::{BLACK_SIDE, ON_WHITE_SIDE, WHITE_SIDE, class_color, class_name, class_text, pal},
     ui::{Kind, badge, button, card, col, h2, icon, icon_button, muted, progress, row, toggle},
 };
 
@@ -826,7 +826,7 @@ impl GameView {
             .h(px(height))
             .rounded(px(5.))
             .overflow_hidden()
-            .bg(rgb(0x3a3749))
+            .bg(rgb(BLACK_SIDE))
             .border_1()
             .border_color(p.border)
             .child(
@@ -835,13 +835,16 @@ impl GameView {
                     .left_0()
                     .w_full()
                     .h(relative(white))
-                    .bg(rgb(0xf4f2fa))
+                    .bg(rgb(WHITE_SIDE))
                     .map(|d| if bottom { d.bottom_0() } else { d.top_0() }),
             )
             .child(
-                text(white_wins, 0x2a2738).map(|d| if bottom { d.bottom_0() } else { d.top_0() }),
+                text(white_wins, ON_WHITE_SIDE)
+                    .map(|d| if bottom { d.bottom_0() } else { d.top_0() }),
             )
-            .child(text(!white_wins, 0xf4f2fa).map(|d| if top { d.bottom_0() } else { d.top_0() }))
+            .child(
+                text(!white_wins, WHITE_SIDE).map(|d| if top { d.bottom_0() } else { d.top_0() }),
+            )
     }
 
     fn graph(&self, width: f32, cx: &Context<Self>) -> Option<Stateful<Div>> {
@@ -862,12 +865,12 @@ impl GameView {
             .collect();
         let current = self.ply;
         let step = width / n as f32;
-        let accent = pal(cx).accent;
+        let (accent, edge) = (pal(cx).accent, pal(cx).border);
         let chart = canvas(
             |_, _, _| (),
             move |b: Bounds<Pixels>, (), window, _| {
                 let at = |i: usize, w: f32| b.origin + point(px(i as f32 * step), px((1. - w) * H));
-                window.paint_quad(fill(b, rgb(0x3a3749)).corner_radii(px(8.)));
+                window.paint_quad(fill(b, rgb(BLACK_SIDE)).corner_radii(px(8.)));
                 let mut area = PathBuilder::fill();
                 area.move_to(b.origin + point(px(0.), px(H)));
                 for (i, w) in wins.iter().enumerate() {
@@ -876,8 +879,9 @@ impl GameView {
                 area.line_to(b.origin + point(px(n as f32 * step), px(H)));
                 area.close();
                 if let Ok(path) = area.build() {
-                    window.paint_path(path, rgb(0xe9e6f3));
+                    window.paint_path(path, rgb(WHITE_SIDE));
                 }
+                window.paint_quad(gpui::outline(b, edge, gpui::BorderStyle::Solid));
                 let line = |x: f32, w: f32| {
                     Bounds::new(b.origin + point(px(x), px(0.)), size(px(w), px(H)))
                 };
@@ -885,9 +889,9 @@ impl GameView {
                     b.origin + point(px(0.), px(H / 2.)),
                     size(b.size.width, px(1.)),
                 );
-                window.paint_quad(fill(mid, rgb(0x8d88a3).opacity(0.7)));
+                window.paint_quad(fill(mid, rgb(0x8c8c90).opacity(0.7)));
                 for i in phases {
-                    window.paint_quad(fill(line(i as f32 * step, 1.), rgb(0x8d88a3).opacity(0.7)));
+                    window.paint_quad(fill(line(i as f32 * step, 1.), rgb(0x8c8c90).opacity(0.7)));
                 }
                 window.paint_quad(fill(line(current as f32 * step - 1., 2.), accent));
                 for (i, c) in dots {
@@ -992,7 +996,7 @@ impl GameView {
         let color = match r.verdict {
             Verdict::Right => p.good,
             Verdict::Wrong => p.bad,
-            _ => p.accent,
+            _ => p.flash,
         };
         Some(
             card(cx)
@@ -1067,7 +1071,7 @@ impl GameView {
                     .child(icon(
                         "cpu.svg",
                         17.,
-                        if self.live_on { p.accent } else { p.muted },
+                        if self.live_on { p.flash } else { p.muted },
                     ))
                     .child(h2("Stockfish"))
                     .child(muted(info, cx))
@@ -1156,8 +1160,18 @@ impl GameView {
                     .justify_center()
                     .text_size(px(12.))
                     .font_weight(FontWeight::BOLD)
-                    .bg(if white { rgb(0xf4f2fa) } else { rgb(0x3a3749) })
-                    .text_color(if white { rgb(0x2a2738) } else { rgb(0xf4f2fa) })
+                    .border_1()
+                    .border_color(p.border)
+                    .bg(if white {
+                        rgb(WHITE_SIDE)
+                    } else {
+                        rgb(BLACK_SIDE)
+                    })
+                    .text_color(if white {
+                        rgb(ON_WHITE_SIDE)
+                    } else {
+                        rgb(WHITE_SIDE)
+                    })
                     .child(line.score.label()),
             )
             .child(
@@ -1201,7 +1215,7 @@ impl GameView {
                 .px(px(7.))
                 .rounded(px(6.))
                 .cursor_pointer()
-                .when(current, |d| d.bg(p.accent.opacity(0.28)))
+                .when(current, |d| d.bg(p.selected))
                 .hover(move |s| s.bg(p.hover))
                 .when_some(class, |d, c| d.child(badge(c, 16.)))
                 .child(
@@ -1209,7 +1223,7 @@ impl GameView {
                         .text_size(px(14.))
                         .font_weight(FontWeight::MEDIUM)
                         .when_some(class.filter(|c| c.is_error()), |d, c| {
-                            d.text_color(class_color(c))
+                            d.text_color(class_text(c, cx))
                         })
                         .child(l.san(&ply.san)),
                 )
@@ -1278,7 +1292,7 @@ impl GameView {
                     .rounded(px(5.))
                     .cursor_pointer()
                     .text_size(px(14.))
-                    .when(b.at == i + 1, |d| d.bg(p.accent.opacity(0.28)))
+                    .when(b.at == i + 1, |d| d.bg(p.selected))
                     .hover(move |s| s.bg(p.hover))
                     .child(format!("{prefix}{}", l.san(san)))
                     .on_click(cx.listener(move |t, _, _, cx| {
@@ -1392,10 +1406,12 @@ impl GameView {
         let head = |c: Color| {
             let s = r.side(c);
             let (bg, fg) = c.fold_wb(
-                (rgb(0xf4f2fa), rgb(0x2a2738)),
-                (rgb(0x3a3749), rgb(0xf4f2fa)),
+                (rgb(WHITE_SIDE), rgb(ON_WHITE_SIDE)),
+                (rgb(BLACK_SIDE), rgb(WHITE_SIDE)),
             );
             div()
+                .border_1()
+                .border_color(p.border)
                 .flex()
                 .flex_col()
                 .items_center()
@@ -1468,7 +1484,7 @@ impl GameView {
                     label.into_any_element(),
                     r.white.count(c).to_string(),
                     r.black.count(c).to_string(),
-                    class_color(c),
+                    class_text(c, cx),
                 )
             });
         let phase_name = |p: Phase| match p {

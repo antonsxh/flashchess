@@ -292,7 +292,7 @@ impl PlayView {
                 .when(!ready, |d| d.opacity(0.5))
                 .when(ready, |d| {
                     d.cursor_pointer()
-                        .hover(move |s| s.border_color(p.accent))
+                        .hover(move |s| s.border_color(p.flash))
                         .on_click(cx.listener(move |t, _, _, cx| t.start(bot, cx)))
                 })
                 .child(

@@ -220,6 +220,7 @@ impl Render for SettingsView {
         let s = st(cx).settings.clone();
         let choice = |id: &'static str, label: &str, on: bool, f: fn(&mut Settings)| {
             button(id, label.to_owned())
+                .kind(Kind::Ghost)
                 .selected(on)
                 .on_click(move |_, _, cx| set(cx, f))
         };
@@ -239,7 +240,7 @@ impl Render for SettingsView {
                         .rounded(px(10.))
                         .overflow_hidden()
                         .border_2()
-                        .border_color(if on { p.accent } else { p.border })
+                        .border_color(if on { p.flash } else { p.border })
                         .flex()
                         .flex_wrap()
                         .child(div().size(px(32.)).bg(rgb(a)))
@@ -273,7 +274,7 @@ impl Render for SettingsView {
                     .p(px(6.))
                     .rounded(px(10.))
                     .border_2()
-                    .border_color(if on { p.accent } else { p.border })
+                    .border_color(if on { p.flash } else { p.border })
                     .bg(rgb(s.board.colors().1))
                     .cursor_pointer()
                     .children(pair.map(|i| img(i).size(px(46.))))
